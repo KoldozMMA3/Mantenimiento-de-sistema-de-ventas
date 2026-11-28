@@ -33,22 +33,59 @@ public VentasPage() {
             }
         });
 
-        // --- INICIO REQ R26: Integración con Pistola de Códigos de Barras (Ventas) ---
-        // Al pistolear, el lector presiona 'Enter' (Action). Asumimos cantidad 1 por defecto.
+        // --- INICIO REQ R26 / R29: Soporte Optimizado para Escáner Bluetooth HID / USB + Acumulación (+1) ---
+        // Al escanear con celular (HID Barcode Scanner Bluetooth) o pistola USB, el lector envía código + Enter.
         txtProducto.addActionListener(e -> {
-            if (!txtProducto.getText().trim().isEmpty()) {
-                txtCantidad.setText("1"); // Escaneo rápido asume 1 unidad (o 1 kg)
-                cmdAgregarProducto.doClick(); // Agrega al carrito al instante
-                txtProducto.requestFocus();   // Devuelve el foco para el siguiente "beep"
+            String codigo = txtProducto.getText().trim();
+            if (!codigo.isEmpty()) {
+                if (txtCantidad.getText().trim().isEmpty()) {
+                    procesarCodigoEscaneado(codigo);
+                } else {
+                    agregarProducto();
+                    txtProducto.requestFocusInWindow();
+                }
             }
         });
 
-        // Por si el cajero quiere agregar cantidades manualmente (ej. 5 kg)
+        // Por si el cajero quiere agregar cantidades manualmente (ej. 2.5 kg)
         txtCantidad.addActionListener(e -> {
-            cmdAgregarProducto.doClick(); 
-            txtProducto.requestFocus();   
+            agregarProducto();
+            txtProducto.requestFocusInWindow();
         });
-        // --- FIN REQ R26 ---
+
+        // Enfocar automáticamente el campo de código al mostrar la vista Ventas (listo para escanear)
+        jPanel4.addHierarchyListener(e -> {
+            if ((e.getChangeFlags() & java.awt.event.HierarchyEvent.SHOWING_CHANGED) != 0 && jPanel4.isShowing()) {
+                javax.swing.SwingUtilities.invokeLater(() -> txtProducto.requestFocusInWindow());
+            }
+        });
+
+        // Indicador visual de lector activo + botón de guía rápida Bluetooth HID (sin subir imágenes)
+        javax.swing.JLabel lblEstadoLector = new javax.swing.JLabel("Lector Bluetooth HID / USB (+1)");
+        lblEstadoLector.setFont(new java.awt.Font("SansSerif", java.awt.Font.BOLD, 12));
+        lblEstadoLector.setForeground(new java.awt.Color(34, 139, 34));
+        lblEstadoLector.setBounds(
+            txtProducto.getX() + txtProducto.getWidth() + 14,
+            txtProducto.getY() + 3,
+            240,
+            22
+        );
+        jPanel4.add(lblEstadoLector);
+
+        javax.swing.JButton btnAyudaEscaner = new javax.swing.JButton("Guía Escáner Bluetooth");
+        btnAyudaEscaner.setBackground(new java.awt.Color(168, 197, 227));
+        btnAyudaEscaner.setFont(new java.awt.Font("SansSerif", java.awt.Font.BOLD, 12));
+        btnAyudaEscaner.setFocusPainted(false);
+        btnAyudaEscaner.setCursor(new java.awt.Cursor(java.awt.Cursor.HAND_CURSOR));
+        btnAyudaEscaner.setBounds(
+            txtProducto.getX() + txtProducto.getWidth() + 14,
+            txtCantidad.getY() - 1,
+            200,
+            30
+        );
+        btnAyudaEscaner.addActionListener(e -> mostrarGuiaEscanerBluetooth());
+        jPanel4.add(btnAyudaEscaner);
+        // --- FIN REQ R26 / R29 ---
 
         // 2. EL INTERCEPTOR MÁGICO GLOBAL
         // Captura las teclas antes de que la tabla o los textos las bloqueen
@@ -83,6 +120,32 @@ public VentasPage() {
             }
         });
         
+    }
+
+    // R29: Procesar código recibido desde escáner Bluetooth HID o pistola láser USB (+1 automático)
+    private void procesarCodigoEscaneado(String codigo) {
+        if (codigo == null || codigo.trim().isEmpty()) {
+            return;
+        }
+        txtProducto.setText(codigo.trim().toUpperCase());
+        txtCantidad.setText("1");
+        agregarProducto();
+        txtProducto.requestFocusInWindow();
+    }
+
+    private void mostrarGuiaEscanerBluetooth() {
+        JOptionPane.showMessageDialog(
+            this,
+            "Cómo usar tu celular como escáner gratis e ilimitado (Bluetooth HID):\n\n" +
+            "1. Instala en Android 'HID Barcode Scanner' (open-source en F-Droid o GitHub: Fabi019/hid-barcode-scanner).\n" +
+            "2. Activa el Bluetooth en Windows y en tu celular, y emparéjalos desde la app (Windows lo reconocerá como teclado).\n" +
+            "3. En la app, verifica que esté activado el envío de 'Enter' al finalizar cada lectura.\n" +
+            "4. Deja el cursor en 'Código de producto' y escanea: cada lectura repetida sumará +1 automáticamente.\n\n" +
+            "También es 100% compatible con pistolas láser USB físicas.",
+            "Guía de Escáner Bluetooth HID / USB",
+            JOptionPane.INFORMATION_MESSAGE
+        );
+        txtProducto.requestFocusInWindow();
     }
 
     private void agregarProducto(){
@@ -133,7 +196,10 @@ public VentasPage() {
             ps.setString(1, cod);
                 try (ResultSet rs = ps.executeQuery()) {
                     if (!rs.next()) {
-                        JOptionPane.showMessageDialog(this, "No existe un producto con ese código.");
+                        JOptionPane.showMessageDialog(this, "No existe un producto con el código: " + cod);
+                        txtProducto.setText("");
+                        txtCantidad.setText("");
+                        txtProducto.requestFocusInWindow();
                         return;
                     }
                     nombre = rs.getString("nombre_producto");
@@ -188,6 +254,7 @@ public VentasPage() {
                 model.setValueAt(cantidadTabla, i, 1); // cantidad
                 model.setValueAt(precioUnitario, i, 2); // precio unitario (por si cambia)
                 model.setValueAt(nuevoSubtotal, i, 3); // subtotal
+                tblVenta.setRowSelectionInterval(i, i);
                 encontrada = true;
                 break;
             }
@@ -223,9 +290,10 @@ public VentasPage() {
         long totalRedondeado = Math.round(total); // sin decimales
         txtTotal.setText(String.valueOf(totalRedondeado));
 
-        // Limpiar campos
+        // Limpiar campos y dejar foco listo para el siguiente escaneo
         txtProducto.setText("");
         txtCantidad.setText("");
+        txtProducto.requestFocusInWindow();
         }
 
 // Verifica y agrega automáticamente las columnas de pago en SQLite si no existen aún

@@ -12,6 +12,113 @@ public class CompraAProveedoresPage extends javax.swing.JFrame {
     
     private static final java.util.logging.Logger logger = java.util.logging.Logger.getLogger(CompraAProveedoresPage.class.getName());
     
+    // R29: Procesar código recibido desde escáner Bluetooth HID / USB acumulando +1 automáticamente
+    private void procesarCodigoEscaneado(String codigo) {
+        if (codigo == null || codigo.trim().isEmpty()) {
+            return;
+        }
+        String cod = codigo.trim().toUpperCase();
+        String nombreProducto = null;
+        String unidadMedida = null;
+
+        try (Connection conex = ConexionDB.getConexion();
+             PreparedStatement ps = conex.prepareStatement(
+                 "SELECT nombre_producto, unidad_medida FROM Producto WHERE UPPER(cod_producto) = ?")) {
+            ps.setString(1, cod);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    nombreProducto = rs.getString("nombre_producto");
+                    unidadMedida = rs.getString("unidad_medida");
+                }
+            }
+        } catch (SQLException ex) {
+            JOptionPane.showMessageDialog(this, "Error al buscar producto: " + ex.getMessage(), "Error", JOptionPane.ERROR_MESSAGE);
+            txtProductoProveedor.requestFocusInWindow();
+            return;
+        }
+
+        if (nombreProducto == null) {
+            JOptionPane.showMessageDialog(this, "Producto no encontrado para código: " + cod);
+            txtProductoProveedor.setText("");
+            txtCantProveedor.setText("");
+            txtProductoProveedor.requestFocusInWindow();
+            return;
+        }
+
+        // 1) Si el producto YA está en la tabla de compra, acumular +1 automáticamente manteniendo su precio de compra
+        DefaultTableModel model = (DefaultTableModel) tblCompra.getModel();
+        boolean esKg = "Kilogramo".equalsIgnoreCase(unidadMedida);
+        for (int i = 0; i < model.getRowCount(); i++) {
+            String nombreFila = model.getValueAt(i, 0).toString();
+            if (nombreFila.equals(nombreProducto)) {
+                double cantFila = Double.parseDouble(model.getValueAt(i, 1).toString());
+                int precioFila = Integer.parseInt(model.getValueAt(i, 2).toString());
+                double nuevaCantidad = cantFila + 1.0;
+                double nuevoSubtotal = nuevaCantidad * precioFila;
+                Object cantidadTabla = esKg ? nuevaCantidad : (int) Math.round(nuevaCantidad);
+
+                model.setValueAt(cantidadTabla, i, 1);
+                model.setValueAt(nuevoSubtotal, i, 3);
+                tblCompra.setRowSelectionInterval(i, i);
+
+                recalcularTotalCompra();
+                txtProductoProveedor.setText("");
+                txtCantProveedor.setText("");
+                txtPrecioCompra.setText("");
+                txtProductoProveedor.requestFocusInWindow();
+                return;
+            }
+        }
+
+        // 2) Producto nuevo en esta compra: fijar cantidad 1 por defecto
+        txtProductoProveedor.setText(cod);
+        if (txtCantProveedor.getText().trim().isEmpty()) {
+            txtCantProveedor.setText("1");
+        }
+
+        // Si ya hay precio válido ingresado, agregar de inmediato; si no, enfocar el precio de costo
+        String precioStr = txtPrecioCompra.getText().trim();
+        if (!precioStr.isEmpty()) {
+            try {
+                if (Integer.parseInt(precioStr) > 0) {
+                    cmdAgregarProductoCompra.doClick();
+                    txtProductoProveedor.requestFocusInWindow();
+                    return;
+                }
+            } catch (NumberFormatException ignored) {}
+        }
+        txtPrecioCompra.requestFocusInWindow();
+    }
+
+    private void recalcularTotalCompra() {
+        DefaultTableModel model = (DefaultTableModel) tblCompra.getModel();
+        double total = 0.0;
+        for (int i = 0; i < model.getRowCount(); i++) {
+            Object valor = model.getValueAt(i, 3); // columna 3 = Subtotal
+            if (valor != null) {
+                total += Double.parseDouble(valor.toString());
+            }
+        }
+        long totalRedondeado = Math.round(total);
+        txtTotal.setText(String.valueOf(totalRedondeado));
+    }
+
+    private void mostrarGuiaEscanerBluetooth() {
+        JOptionPane.showMessageDialog(
+            this,
+            "Cómo usar tu celular como escáner gratis e ilimitado (Bluetooth HID):\n\n" +
+            "1. Instala en Android 'HID Barcode Scanner' (open-source en F-Droid o GitHub: Fabi019/hid-barcode-scanner).\n" +
+            "2. Empareja tu celular con Windows por Bluetooth (actúa como teclado físico sin instalar nada en la PC).\n" +
+            "3. Deja el cursor en 'Búsqueda de producto' y escanea el código de barras:\n" +
+            "   - Primera vez: ingresa el precio de compra y presiona Enter.\n" +
+            "   - Escaneos repetidos del mismo producto: acumulan +1 automáticamente.\n\n" +
+            "También es 100% compatible con pistolas láser USB físicas.",
+            "Guía de Escáner Bluetooth HID / USB",
+            JOptionPane.INFORMATION_MESSAGE
+        );
+        txtProductoProveedor.requestFocusInWindow();
+    }
+
     private void cargarProveedores() {
         cmbProveedor.removeAllItems();
         String sql = "SELECT nombre_proveedor FROM Proveedor";
@@ -218,21 +325,54 @@ public class CompraAProveedoresPage extends javax.swing.JFrame {
             }
         });
 
-        // --- INICIO REQ R26: Integración con Lector en Compras ---
+        // --- INICIO REQ R26 / R29: Soporte Optimizado Escáner Bluetooth HID / USB + Acumulación (+1) en Compras ---
         txtProductoProveedor.addActionListener(e -> {
-            if (!txtProductoProveedor.getText().trim().isEmpty()) {
-                txtCantProveedor.setText("1"); // El lector asume 1 unidad ingresada
-                txtPrecioCompra.requestFocus(); // Salta directamente a pedir el precio de costo
+            String codigo = txtProductoProveedor.getText().trim();
+            if (!codigo.isEmpty()) {
+                procesarCodigoEscaneado(codigo);
             }
         });
-        
-        txtCantProveedor.addActionListener(e -> txtPrecioCompra.requestFocus());
-        
+
+        txtCantProveedor.addActionListener(e -> txtPrecioCompra.requestFocusInWindow());
+
         txtPrecioCompra.addActionListener(e -> {
             cmdAgregarProductoCompra.doClick();
-            txtProductoProveedor.requestFocus(); // Foco listo para pistolear el siguiente producto
+            txtProductoProveedor.requestFocusInWindow(); // Foco listo para escanear el siguiente producto
         });
-        // --- FIN REQ R26 ---
+
+        // Enfocar automáticamente el campo de código al mostrar la vista Compras (listo para escanear)
+        jPanel1.addHierarchyListener(e -> {
+            if ((e.getChangeFlags() & java.awt.event.HierarchyEvent.SHOWING_CHANGED) != 0 && jPanel1.isShowing()) {
+                javax.swing.SwingUtilities.invokeLater(() -> txtProductoProveedor.requestFocusInWindow());
+            }
+        });
+
+        // Indicador visual + guía rápida Bluetooth HID (sin subir imágenes)
+        javax.swing.JButton btnAyudaEscaner = new javax.swing.JButton("Guía Escáner Bluetooth");
+        btnAyudaEscaner.setBackground(new java.awt.Color(168, 197, 227));
+        btnAyudaEscaner.setFont(new java.awt.Font("SansSerif", java.awt.Font.BOLD, 12));
+        btnAyudaEscaner.setFocusPainted(false);
+        btnAyudaEscaner.setCursor(new java.awt.Cursor(java.awt.Cursor.HAND_CURSOR));
+        btnAyudaEscaner.setBounds(
+            jLabel41.getX(),
+            cmdAgregarProductoCompra.getY(),
+            200,
+            cmdAgregarProductoCompra.getHeight()
+        );
+        btnAyudaEscaner.addActionListener(e -> mostrarGuiaEscanerBluetooth());
+        jPanel1.add(btnAyudaEscaner);
+
+        javax.swing.JLabel lblEstadoLector = new javax.swing.JLabel("Lector Bluetooth HID / USB (+1 automático)");
+        lblEstadoLector.setFont(new java.awt.Font("SansSerif", java.awt.Font.BOLD, 12));
+        lblEstadoLector.setForeground(new java.awt.Color(34, 139, 34));
+        lblEstadoLector.setBounds(
+            jLabel41.getX() + 212,
+            cmdAgregarProductoCompra.getY() + 5,
+            340,
+            22
+        );
+        jPanel1.add(lblEstadoLector);
+        // --- FIN REQ R26 / R29 ---
 
         // 2. Atajos Globales
         javax.swing.InputMap inputMap = jPanel1.getInputMap(javax.swing.JComponent.WHEN_IN_FOCUSED_WINDOW);
@@ -491,7 +631,7 @@ public class CompraAProveedoresPage extends javax.swing.JFrame {
         }
 
         String sql = "SELECT nombre_producto, unidad_medida " +
-                     "FROM Producto WHERE cod_producto = ?";
+                     "FROM Producto WHERE UPPER(cod_producto) = ?";
 
         try (Connection c = conex;
              PreparedStatement psProducto = c.prepareStatement(sql)) {
@@ -541,10 +681,12 @@ public class CompraAProveedoresPage extends javax.swing.JFrame {
                 double cantFila = Double.parseDouble(model.getValueAt(i, 1).toString());
                 double nuevaCantidad = cantFila + cantidad;
                 double nuevoSubtotal = nuevaCantidad * precioCompra;
+                Object cantidadTabla = esKg ? nuevaCantidad : (int) Math.round(nuevaCantidad);
 
-                model.setValueAt(nuevaCantidad, i, 1);
+                model.setValueAt(cantidadTabla, i, 1);
                 model.setValueAt(precioCompra, i, 2); // por si cambia el precio
                 model.setValueAt(nuevoSubtotal, i, 3);
+                tblCompra.setRowSelectionInterval(i, i);
                 encontrada = true;
                 break;
             }
@@ -553,25 +695,18 @@ public class CompraAProveedoresPage extends javax.swing.JFrame {
         // Si no estaba, agregar una fila nueva
         if (!encontrada) {
             double subtotal = cantidad * precioCompra;
-            model.addRow(new Object[]{ nombreProducto, cantidad, precioCompra, subtotal });
+            Object cantidadTabla = esKg ? cantidad : (int) Math.round(cantidad);
+            model.addRow(new Object[]{ nombreProducto, cantidadTabla, precioCompra, subtotal });
         }
 
         // Recalcular total de la compra
-        double total = 0.0;
-        for (int i = 0; i < model.getRowCount(); i++) {
-            Object valor = model.getValueAt(i, 3); // columna 3 = Subtotal
-            if (valor != null) {
-                total += Double.parseDouble(valor.toString());
-            }
-        }
+        recalcularTotalCompra();
 
-        long totalRedondeado = Math.round(total); // pesos Chilenos sin decimales
-        txtTotal.setText(String.valueOf(totalRedondeado));
-
-        // Limpiar campos
+        // Limpiar campos y dejar listo para el siguiente escaneo
         txtProductoProveedor.setText("");
         txtCantProveedor.setText("");
         txtPrecioCompra.setText("");
+        txtProductoProveedor.requestFocusInWindow();
     }//GEN-LAST:event_cmdAgregarProductoCompraActionPerformed
 
     private void cmdCompraActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_cmdCompraActionPerformed
