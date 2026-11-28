@@ -69,7 +69,7 @@ public class AdminInvPage extends javax.swing.JFrame {
             cmdHistorial.setBackground(new java.awt.Color(211, 211, 211));
         }
 
-        // --- INICIO REQ R21: Menú Contextual para Código de Barras ---
+        // --- INICIO REQ R21 / R31: Menú Contextual para Código de Barras y Registro de Merma ---
         javax.swing.JPopupMenu popupMenu = new javax.swing.JPopupMenu();
         javax.swing.JMenuItem itemCodBarras = new javax.swing.JMenuItem("🖨️ Generar y Guardar Código de Barras");
         itemCodBarras.setFont(new java.awt.Font("SansSerif", java.awt.Font.BOLD, 14));
@@ -85,8 +85,53 @@ public class AdminInvPage extends javax.swing.JFrame {
             }
         });
         popupMenu.add(itemCodBarras);
+
+        javax.swing.JMenuItem itemMerma = new javax.swing.JMenuItem("Registrar Merma (Caducado / Deterioro)");
+        itemMerma.setFont(new java.awt.Font("SansSerif", java.awt.Font.BOLD, 14));
+        itemMerma.addActionListener(e -> abrirRegistroMerma());
+        popupMenu.add(itemMerma);
+
         tblCompra.setComponentPopupMenu(popupMenu);
-        // --- FIN REQ R21 ---
+        // --- FIN REQ R21 / R31 ---
+
+        // --- INICIO REQ R31: Botón dedicado para Registro de Merma accesible desde AdminInvPage ---
+        javax.swing.JButton btnRegistrarMerma = new javax.swing.JButton("Registrar Merma");
+        btnRegistrarMerma.setBackground(new java.awt.Color(240, 173, 78));
+        btnRegistrarMerma.setForeground(java.awt.Color.BLACK);
+        btnRegistrarMerma.setFont(new java.awt.Font("SansSerif", java.awt.Font.BOLD, 14));
+        btnRegistrarMerma.setFocusPainted(false);
+        btnRegistrarMerma.setCursor(new java.awt.Cursor(java.awt.Cursor.HAND_CURSOR));
+        btnRegistrarMerma.setToolTipText("Registrar pérdida por vencimiento o deterioro descontando del stock actual");
+        btnRegistrarMerma.setBounds(
+            cmdHistorial.getX() + cmdHistorial.getWidth() + 30,
+            cmdHistorial.getY(),
+            194,
+            cmdHistorial.getHeight()
+        );
+        btnRegistrarMerma.addActionListener(e -> abrirRegistroMerma());
+        this.getContentPane().add(btnRegistrarMerma);
+
+        // Recargar inventario automáticamente al volver a la pestaña Inventario
+        this.getContentPane().addHierarchyListener(e -> {
+            if ((e.getChangeFlags() & java.awt.event.HierarchyEvent.SHOWING_CHANGED) != 0 && this.getContentPane().isShowing()) {
+                buscarProducto();
+            }
+        });
+        // --- FIN REQ R31 ---
+    }
+
+    private void abrirRegistroMerma() {
+        String codSel = null;
+        int fila = tblCompra.getSelectedRow();
+        if (fila != -1) {
+            codSel = tblCompra.getValueAt(fila, 0).toString();
+        }
+        java.awt.Window owner = javax.swing.SwingUtilities.getWindowAncestor(tblCompra);
+        RegistroMermaDialog dialog = new RegistroMermaDialog(owner, codSel);
+        dialog.setVisible(true);
+        if (dialog.isMermaRegistrada()) {
+            buscarProducto();
+        }
     }
 
     private void cargarProductos() {
