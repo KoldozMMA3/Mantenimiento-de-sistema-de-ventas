@@ -17,6 +17,7 @@ import javax.swing.JOptionPane;
 public class HistorialStockPage extends javax.swing.JFrame {
     
     private static final java.util.logging.Logger logger = java.util.logging.Logger.getLogger(HistorialStockPage.class.getName());
+    private javax.swing.JCheckBox chkSoloMermas;
 
     /**
      * Creates new form HistorialStockPage
@@ -29,17 +30,28 @@ public class HistorialStockPage extends javax.swing.JFrame {
             setLocationRelativeTo(null);
             setResizable(true); 
 
-            // R02: Crear barra de menú superior para exportar a Excel
+            // R02 / R32: Barra de menú superior para exportar a Excel y filtrar solo mermas
             javax.swing.JMenuBar menuBar = new javax.swing.JMenuBar();
             javax.swing.JMenu menuOpciones = new javax.swing.JMenu("📁 Archivo");
             javax.swing.JMenuItem itemExportar = new javax.swing.JMenuItem("📥 Exportar Historial a Excel (CSV)");
 
-            itemExportar.addActionListener(e -> exportarCSV(tblHistorial, "Historial_Stock"));
+            itemExportar.addActionListener(e -> exportarCSV(tblHistorial, chkSoloMermas.isSelected() ? "Historial_Mermas" : "Historial_Stock"));
             menuOpciones.add(itemExportar);
             menuBar.add(menuOpciones);
+
+            menuBar.add(javax.swing.Box.createHorizontalGlue());
+            chkSoloMermas = new javax.swing.JCheckBox("Ver solo mermas  ");
+            chkSoloMermas.setOpaque(false);
+            chkSoloMermas.setFont(new java.awt.Font("SansSerif", java.awt.Font.BOLD, 13));
+            chkSoloMermas.setForeground(new java.awt.Color(180, 70, 0));
+            chkSoloMermas.setFocusPainted(false);
+            chkSoloMermas.setCursor(new java.awt.Cursor(java.awt.Cursor.HAND_CURSOR));
+            chkSoloMermas.addActionListener(e -> cargarHistorial(false));
+            menuBar.add(chkSoloMermas);
+
             this.setJMenuBar(menuBar);
 
-            cargarHistorial();
+            cargarHistorial(true);
         }
 
         private void exportarCSV(javax.swing.JTable tabla, String nombreArchivo) {
@@ -75,10 +87,11 @@ public class HistorialStockPage extends javax.swing.JFrame {
             }
         }
     
-    private void cargarHistorial() {
+    private void cargarHistorial(boolean mostrarMensajeVacio) {
         DefaultTableModel model = (DefaultTableModel) tblHistorial.getModel();
         model.setRowCount(0);  // limpiar tabla
 
+        boolean soloMermas = chkSoloMermas != null && chkSoloMermas.isSelected();
         String sql =
             "SELECT p.nombre_producto AS producto, " +
             "a.cantidad_ajustada, " +
@@ -86,14 +99,17 @@ public class HistorialStockPage extends javax.swing.JFrame {
             "a.motivo_ajuste " +
             "FROM ajuste_inventario a " +
             "JOIN Producto p ON a.cod_producto = p.cod_producto " +
+            (soloMermas ? "WHERE UPPER(a.motivo_ajuste) LIKE 'MERMA%' " : "") +
             "ORDER BY a.fecha_ajuste DESC";
 
         try (Connection con = ConexionDB.getConexion();
              PreparedStatement ps = con.prepareStatement(sql);
              ResultSet rs = ps.executeQuery()) {
             if (!rs.next()) {
-                JOptionPane.showMessageDialog(this,
-                    "No hay ajustes de stock registrados aún.");
+                if (mostrarMensajeVacio) {
+                    JOptionPane.showMessageDialog(this,
+                        soloMermas ? "No hay mermas registradas aún." : "No hay ajustes de stock registrados aún.");
+                }
                 return;
             }
             do {

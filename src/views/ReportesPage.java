@@ -16,6 +16,8 @@ import java.util.Date;
 public class ReportesPage extends javax.swing.JFrame {
     
     private static final java.util.logging.Logger logger = java.util.logging.Logger.getLogger(ReportesPage.class.getName());
+    private javax.swing.JTable tblMermas;
+    private javax.swing.JLabel lblResumenMermas;
 
     /**
      * Creates new form ReportesPage
@@ -25,7 +27,10 @@ public ReportesPage() {
         setLocationRelativeTo(null);
         setResizable(true); 
 
-        // R02: Transformar el botón "Volver" en un botón de "Exportar a Excel"
+        // R32: Pestaña dedicada "Mermas" en ReportesPage (sin alterar ventas ni ganancias)
+        inicializarPestanaMermas();
+
+        // R02 / R32: Transformar el botón "Volver" en un botón de "Exportar a Excel"
         cmdVolverReportes.setText("📥 Exportar a Excel (CSV)");
         cmdVolverReportes.setBackground(new java.awt.Color(40, 167, 69)); // Verde tipo Excel
         cmdVolverReportes.setForeground(java.awt.Color.WHITE);
@@ -38,10 +43,13 @@ public ReportesPage() {
 
         // Agregar la nueva acción de exportar dependiendo de la pestaña activa
         cmdVolverReportes.addActionListener(e -> {
-            if (jTabbedPane1.getSelectedIndex() == 0) {
+            int tab = jTabbedPane1.getSelectedIndex();
+            if (tab == 0) {
                 exportarCSV(tblCompras, "Reporte_Compras");
-            } else {
+            } else if (tab == 1) {
                 exportarCSV(tblVentas, "Reporte_Ventas");
+            } else {
+                exportarCSV(tblMermas, "Reporte_Mermas");
             }
         });
 
@@ -53,7 +61,7 @@ public ReportesPage() {
         aplicarEstiloModerno(jdcInicio);
         aplicarEstiloModerno(jdcFin);
 
-        // R30: Recargar reportes automáticamente al volver a la pestaña Reportes (si no hay filtro de fecha activo)
+        // R30 / R32: Recargar reportes automáticamente al volver a la pestaña Reportes (si no hay filtro de fecha activo)
         jTabbedPane1.addHierarchyListener(e -> {
             if ((e.getChangeFlags() & java.awt.event.HierarchyEvent.SHOWING_CHANGED) != 0 && jTabbedPane1.isShowing()) {
                 if (jdcInicio.getDate() == null && jdcFin.getDate() == null) {
@@ -63,12 +71,42 @@ public ReportesPage() {
         });
     }
 
+    private void inicializarPestanaMermas() {
+        tblMermas = new javax.swing.JTable();
+        tblMermas.setAutoCreateRowSorter(true);
+        tblMermas.setBackground(new java.awt.Color(237, 237, 237));
+        tblMermas.setFont(new java.awt.Font("SansSerif", 0, 14));
+        tblMermas.setShowGrid(true);
+        tblMermas.setFillsViewportHeight(true);
+        tblMermas.setRowHeight(25);
+        tblMermas.getTableHeader().setFont(new java.awt.Font("SansSerif", java.awt.Font.BOLD, 14));
+        tblMermas.getTableHeader().setBackground(new java.awt.Color(168, 197, 227));
+
+        javax.swing.JScrollPane scrollMermas = new javax.swing.JScrollPane(tblMermas);
+
+        javax.swing.JPanel panelResumenMermas = new javax.swing.JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.RIGHT, 12, 6));
+        panelResumenMermas.setBackground(new java.awt.Color(255, 245, 235));
+        panelResumenMermas.setBorder(javax.swing.BorderFactory.createMatteBorder(1, 0, 0, 0, new java.awt.Color(220, 170, 120)));
+
+        lblResumenMermas = new javax.swing.JLabel("Registros de merma: 0  |  Pérdida estimada del período: S/ 0");
+        lblResumenMermas.setFont(new java.awt.Font("SansSerif", java.awt.Font.BOLD, 14));
+        lblResumenMermas.setForeground(new java.awt.Color(180, 70, 0));
+        panelResumenMermas.add(lblResumenMermas);
+
+        javax.swing.JPanel panelMermas = new javax.swing.JPanel(new java.awt.BorderLayout());
+        panelMermas.add(scrollMermas, java.awt.BorderLayout.CENTER);
+        panelMermas.add(panelResumenMermas, java.awt.BorderLayout.SOUTH);
+
+        jTabbedPane1.addTab("Mermas", panelMermas);
+    }
+
     // ---> MÉTODO RECUPERADO QUE FALTABA <---
     private void cargarTodo() {
         String inicio = "0000-01-01"; // fecha mínima
         String fin = "9999-12-31"; // fecha máxima
         cargarCompras(inicio, fin);
         cargarVentas(inicio, fin);
+        cargarMermas(inicio, fin);
         cargarGanancias();
     }
 
@@ -266,6 +304,77 @@ public ReportesPage() {
             return 0;
         }
         return totalGeneral;
+    }
+
+    // R32: Cargar historial y valorización de mermas registradas en el rango de fechas
+    private void cargarMermas(String inicio, String fin) {
+        if (tblMermas == null) {
+            return;
+        }
+        DefaultTableModel model = new DefaultTableModel(
+            new Object[][]{},
+            new String[]{"Fecha", "Código", "Producto", "Cant. Perdida", "Unidad", "Precio Unit.", "Pérdida Est. (S/)", "Motivo"}
+        ) {
+            @Override
+            public boolean isCellEditable(int row, int column) {
+                return false;
+            }
+        };
+        tblMermas.setModel(model);
+        tblMermas.setAutoResizeMode(javax.swing.JTable.AUTO_RESIZE_OFF);
+        int[] anchos = {145, 85, 160, 100, 85, 90, 115, 290};
+        for (int i = 0; i < anchos.length; i++) {
+            tblMermas.getColumnModel().getColumn(i).setPreferredWidth(anchos[i]);
+        }
+
+        String sql = "SELECT a.fecha_ajuste, a.cod_producto, p.nombre_producto, " +
+                     "ABS(a.cantidad_ajustada) AS cant_perdida, p.unidad_medida, " +
+                     "p.precio_unitario_venta, a.motivo_ajuste " +
+                     "FROM ajuste_inventario a " +
+                     "JOIN Producto p ON a.cod_producto = p.cod_producto " +
+                     "WHERE UPPER(a.motivo_ajuste) LIKE 'MERMA%' " +
+                     "AND DATE(a.fecha_ajuste) BETWEEN DATE(?) AND DATE(?) " +
+                     "ORDER BY a.fecha_ajuste DESC";
+
+        long perdidaTotal = 0;
+        int registros = 0;
+
+        try (Connection c = ConexionDB.getConexion()) {
+            if (c == null) {
+                lblResumenMermas.setText("Registros de merma: 0  |  Pérdida estimada del período: S/ 0");
+                return;
+            }
+            try (PreparedStatement ps = c.prepareStatement(sql)) {
+                ps.setString(1, inicio);
+                ps.setString(2, fin);
+                try (ResultSet rs = ps.executeQuery()) {
+                    while (rs.next()) {
+                        String fecha = rs.getString("fecha_ajuste");
+                        String cod = rs.getString("cod_producto");
+                        String prod = rs.getString("nombre_producto");
+                        double cant = rs.getDouble("cant_perdida");
+                        String unidad = rs.getString("unidad_medida");
+                        int precio = rs.getInt("precio_unitario_venta");
+                        String motivo = rs.getString("motivo_ajuste");
+
+                        boolean esKg = "Kilogramo".equalsIgnoreCase(unidad);
+                        Object cantMostrar = esKg ? cant : (int) Math.round(cant);
+                        long perdidaEst = Math.round(cant * precio);
+
+                        model.addRow(new Object[]{fecha, cod, prod, cantMostrar, unidad, precio, perdidaEst, motivo});
+                        perdidaTotal += perdidaEst;
+                        registros++;
+                    }
+                }
+            }
+            lblResumenMermas.setText("Registros de merma: " + registros + "  |  Pérdida estimada del período: S/ " + perdidaTotal);
+        } catch (SQLException e) {
+            JOptionPane.showMessageDialog(this,
+                    "Error cargando reporte de mermas: " + e.getMessage(),
+                    "Error",
+                    JOptionPane.ERROR_MESSAGE);
+            lblResumenMermas.setText("Registros de merma: 0  |  Pérdida estimada del período: S/ 0");
+        }
     }
 
 private void cargarGanancias() {
@@ -539,6 +648,7 @@ private void cargarGanancias() {
         
         cargarVentas(fechaInicio, fechaFin);
         cargarCompras(fechaInicio, fechaFin);
+        cargarMermas(fechaInicio, fechaFin);
         cargarGanancias();
     }//GEN-LAST:event_cmdBuscarActionPerformed
     private void aplicarEstiloModerno(com.toedter.calendar.JDateChooser jdc) {
