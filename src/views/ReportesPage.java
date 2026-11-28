@@ -52,6 +52,15 @@ public ReportesPage() {
 
         aplicarEstiloModerno(jdcInicio);
         aplicarEstiloModerno(jdcFin);
+
+        // R30: Recargar reportes automáticamente al volver a la pestaña Reportes (si no hay filtro de fecha activo)
+        jTabbedPane1.addHierarchyListener(e -> {
+            if ((e.getChangeFlags() & java.awt.event.HierarchyEvent.SHOWING_CHANGED) != 0 && jTabbedPane1.isShowing()) {
+                if (jdcInicio.getDate() == null && jdcFin.getDate() == null) {
+                    cargarTodo();
+                }
+            }
+        });
     }
 
     // ---> MÉTODO RECUPERADO QUE FALTABA <---
@@ -168,10 +177,10 @@ public ReportesPage() {
 
 
     private int cargarVentas(String inicio, String fin) {
-        // Configurar dinámicamente las columnas de la tabla Ventas para mostrar los datos de pago
+        // Configurar dinámicamente las columnas de la tabla Ventas (R30: incluye desglose Efectivo / Digital para Pago Mixto)
         DefaultTableModel model = new DefaultTableModel(
             new Object[][]{},
-            new String[]{"Fecha", "Total", "Método Pago", "Monto Pagado", "Vuelto", "DNI", "Celular", "Billetes / Detalle"}
+            new String[]{"Fecha", "Total", "Método Pago", "Efectivo", "Digital", "Total Pagado", "Vuelto", "DNI", "Celular", "Billetes / Detalle"}
         ) {
             @Override
             public boolean isCellEditable(int row, int column) {
@@ -179,15 +188,23 @@ public ReportesPage() {
             }
         };
         tblVentas.setModel(model);
+        tblVentas.setAutoResizeMode(javax.swing.JTable.AUTO_RESIZE_OFF);
+        int[] anchos = {145, 70, 175, 75, 75, 95, 65, 85, 90, 260};
+        for (int i = 0; i < anchos.length; i++) {
+            tblVentas.getColumnModel().getColumn(i).setPreferredWidth(anchos[i]);
+        }
 
         String sql = "SELECT fecha_venta, total_venta, " +
                      "COALESCE(metodo_pago, 'EFECTIVO') AS metodo_pago, " +
                      "COALESCE(monto_pagado, total_venta) AS monto_pagado, " +
+                     "COALESCE(monto_efectivo, 0) AS monto_efectivo, " +
+                     "COALESCE(monto_digital, 0) AS monto_digital, " +
                      "COALESCE(vuelto, 0) AS vuelto, " +
                      "COALESCE(dni_cliente, '-') AS dni_cliente, " +
                      "COALESCE(celular_cliente, '-') AS celular_cliente, " +
                      "COALESCE(detalle_billetes, '-') AS detalle_billetes " +
-                     "FROM Venta WHERE DATE(fecha_venta) BETWEEN DATE(?) AND DATE(?)";
+                     "FROM Venta WHERE DATE(fecha_venta) BETWEEN DATE(?) AND DATE(?) " +
+                     "ORDER BY fecha_venta DESC";
 
         int totalGeneral = 0;
         try (Connection c = ConexionDB.getConexion()) {
@@ -199,6 +216,8 @@ public ReportesPage() {
             String[] cols = {
                 "ALTER TABLE venta ADD COLUMN metodo_pago TEXT DEFAULT 'EFECTIVO'",
                 "ALTER TABLE venta ADD COLUMN monto_pagado INTEGER DEFAULT 0",
+                "ALTER TABLE venta ADD COLUMN monto_efectivo INTEGER DEFAULT 0",
+                "ALTER TABLE venta ADD COLUMN monto_digital INTEGER DEFAULT 0",
                 "ALTER TABLE venta ADD COLUMN vuelto INTEGER DEFAULT 0",
                 "ALTER TABLE venta ADD COLUMN dni_cliente TEXT DEFAULT '-'",
                 "ALTER TABLE venta ADD COLUMN celular_cliente TEXT DEFAULT '-'",
@@ -217,12 +236,22 @@ public ReportesPage() {
                         int total = rs.getInt("total_venta");
                         String metodo = rs.getString("metodo_pago");
                         long pagado = rs.getLong("monto_pagado");
+                        long efectivo = rs.getLong("monto_efectivo");
+                        long digital = rs.getLong("monto_digital");
+                        // Retrocompatibilidad con ventas anteriores a R30
+                        if (efectivo == 0 && digital == 0 && pagado > 0) {
+                            if ("EFECTIVO".equalsIgnoreCase(metodo)) {
+                                efectivo = pagado;
+                            } else if ("YAPE".equalsIgnoreCase(metodo) || "PLIN".equalsIgnoreCase(metodo)) {
+                                digital = pagado;
+                            }
+                        }
                         long vuelto = rs.getLong("vuelto");
                         String dni = rs.getString("dni_cliente");
                         String cel = rs.getString("celular_cliente");
                         String billetes = rs.getString("detalle_billetes");
 
-                        model.addRow(new Object[]{fecha, total, metodo, pagado, vuelto, dni, cel, billetes});
+                        model.addRow(new Object[]{fecha, total, metodo, efectivo, digital, pagado, vuelto, dni, cel, billetes});
                         totalGeneral += total;
                     }
                 }

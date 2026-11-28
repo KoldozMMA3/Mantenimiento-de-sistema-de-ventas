@@ -301,6 +301,8 @@ public VentasPage() {
             String[] alterQueries = {
                 "ALTER TABLE venta ADD COLUMN metodo_pago TEXT DEFAULT 'EFECTIVO'",
                 "ALTER TABLE venta ADD COLUMN monto_pagado INTEGER DEFAULT 0",
+                "ALTER TABLE venta ADD COLUMN monto_efectivo INTEGER DEFAULT 0",
+                "ALTER TABLE venta ADD COLUMN monto_digital INTEGER DEFAULT 0",
                 "ALTER TABLE venta ADD COLUMN vuelto INTEGER DEFAULT 0",
                 "ALTER TABLE venta ADD COLUMN dni_cliente TEXT DEFAULT '-'",
                 "ALTER TABLE venta ADD COLUMN celular_cliente TEXT DEFAULT '-'",
@@ -355,19 +357,21 @@ public VentasPage() {
                 try {
                     conex.setAutoCommit(false);
                     int idVenta;
-                    // Insertar en tabla venta incluyendo todos los datos del método de pago
+                    // Insertar en tabla venta incluyendo todos los datos del método de pago (R30: incluye monto_efectivo y monto_digital)
                     String sqlInsertVenta = 
-                        "INSERT INTO venta (total_venta, fecha_venta, metodo_pago, monto_pagado, vuelto, dni_cliente, celular_cliente, detalle_billetes) " +
-                        "VALUES (?, datetime('now','localtime'), ?, ?, ?, ?, ?, ?)";
+                        "INSERT INTO venta (total_venta, fecha_venta, metodo_pago, monto_pagado, monto_efectivo, monto_digital, vuelto, dni_cliente, celular_cliente, detalle_billetes) " +
+                        "VALUES (?, datetime('now','localtime'), ?, ?, ?, ?, ?, ?, ?, ?)";
 
                     try (PreparedStatement psVenta = conex.prepareStatement(sqlInsertVenta, Statement.RETURN_GENERATED_KEYS)) {
                         psVenta.setLong(1, totalRedondeado);
                         psVenta.setString(2, pasarela.getMetodoPagoBD());
                         psVenta.setLong(3, pasarela.getMontoPagadoBD());
-                        psVenta.setLong(4, pasarela.getVueltoBD());
-                        psVenta.setString(5, pasarela.getDniClienteBD());
-                        psVenta.setString(6, pasarela.getCelularClienteBD());
-                        psVenta.setString(7, pasarela.getDetalleBilletesBD());
+                        psVenta.setLong(4, pasarela.getMontoEfectivoBD());
+                        psVenta.setLong(5, pasarela.getMontoDigitalBD());
+                        psVenta.setLong(6, pasarela.getVueltoBD());
+                        psVenta.setString(7, pasarela.getDniClienteBD());
+                        psVenta.setString(8, pasarela.getCelularClienteBD());
+                        psVenta.setString(9, pasarela.getDetalleBilletesBD());
                         psVenta.executeUpdate();
 
                         try (ResultSet rs = psVenta.getGeneratedKeys()) {
