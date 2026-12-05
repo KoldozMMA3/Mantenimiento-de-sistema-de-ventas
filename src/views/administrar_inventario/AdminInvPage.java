@@ -16,7 +16,10 @@ public class AdminInvPage extends javax.swing.JFrame {
     
     private String productoSeleccionado = null;
     private boolean modoBajoStock = false;
-    private javax.swing.JButton btnRegistrarMerma; 
+    private javax.swing.JButton btnRegistrarMerma;
+    private javax.swing.JPanel panelAlertaStock;
+    private javax.swing.JLabel lblAlertaBajoStock;
+    private javax.swing.JCheckBox chkBajoStock; 
     
     private static final java.util.logging.Logger logger = java.util.logging.Logger.getLogger(AdminInvPage.class.getName());
 
@@ -34,20 +37,38 @@ public class AdminInvPage extends javax.swing.JFrame {
         cmdBuscar.setVisible(false);
         // --- FIN REQ 04 ---
         
-        // --- INICIO REQ 03: Filtro de Bajo Stock ---
-        javax.swing.JCheckBox chkBajoStock = new javax.swing.JCheckBox("  Ver bajo stock");
-        chkBajoStock.setBackground(new java.awt.Color(250, 250, 250));
-        chkBajoStock.setFont(new java.awt.Font("SansSerif", java.awt.Font.BOLD, 14));
-        chkBajoStock.setForeground(java.awt.Color.RED);
+        // --- INICIO REQ R35: Panel de Alerta y Filtro de Stock Mínimo reubicado y alineado con la barra de búsqueda ---
+        panelAlertaStock = new javax.swing.JPanel(new java.awt.BorderLayout(10, 0));
+        panelAlertaStock.setBackground(new java.awt.Color(255, 243, 243));
+        panelAlertaStock.setBorder(javax.swing.BorderFactory.createCompoundBorder(
+            javax.swing.BorderFactory.createLineBorder(new java.awt.Color(220, 120, 120), 1, true),
+            javax.swing.BorderFactory.createEmptyBorder(2, 10, 2, 10)
+        ));
+
+        lblAlertaBajoStock = new javax.swing.JLabel("Stock mínimo: verificando...");
+        lblAlertaBajoStock.setFont(new java.awt.Font("SansSerif", java.awt.Font.BOLD, 12));
+        lblAlertaBajoStock.setForeground(new java.awt.Color(180, 30, 30));
+
+        chkBajoStock = new javax.swing.JCheckBox("Solo bajo stock");
+        chkBajoStock.setOpaque(false);
+        chkBajoStock.setFont(new java.awt.Font("SansSerif", java.awt.Font.BOLD, 13));
+        chkBajoStock.setForeground(new java.awt.Color(180, 30, 30));
         chkBajoStock.setFocusPainted(false);
-        chkBajoStock.setBounds(10, 10, 200, 30);  
-        
+        chkBajoStock.setCursor(new java.awt.Cursor(java.awt.Cursor.HAND_CURSOR));
         chkBajoStock.addActionListener(e -> {
             modoBajoStock = chkBajoStock.isSelected();
-            buscarProducto(); 
+            buscarProducto();
         });
-        this.getContentPane().add(chkBajoStock);
-        // --- FIN REQ 03 ---
+
+        panelAlertaStock.add(lblAlertaBajoStock, java.awt.BorderLayout.CENTER);
+        panelAlertaStock.add(chkBajoStock, java.awt.BorderLayout.EAST);
+
+        // Posicionado en la misma fila horizontal de la barra de búsqueda, eliminando el descuadre del borde superior izquierdo
+        int xAlerta = txtBuscar.getX() + txtBuscar.getWidth() + 18;
+        int anchoAlerta = Math.max(380, this.getContentPane().getWidth() - xAlerta - 14);
+        panelAlertaStock.setBounds(xAlerta, txtBuscar.getY() - 3, anchoAlerta, 31);
+        this.getContentPane().add(panelAlertaStock);
+        // --- FIN REQ R35 ---
         
         cargarProductos();
         Utils.StockRenderer renderer = new Utils.StockRenderer(4, 5); 
@@ -197,6 +218,39 @@ public class AdminInvPage extends javax.swing.JFrame {
         } catch (SQLException e) {
             JOptionPane.showMessageDialog(this, "Error al cargar inventario: " + e.getMessage());
         }
+        actualizarResumenBajoStock();
+    }
+
+    // R35: Actualiza el aviso visible de productos con stock actual <= stock mínimo
+    private void actualizarResumenBajoStock() {
+        if (lblAlertaBajoStock == null || panelAlertaStock == null) {
+            return;
+        }
+        String sql = "SELECT COUNT(*) FROM Producto WHERE stock_actual <= stock_minimo";
+        try (Connection conn = ConexionDB.getConexion();
+             PreparedStatement ps = conn.prepareStatement(sql);
+             ResultSet rs = ps.executeQuery()) {
+            int criticos = rs.next() ? rs.getInt(1) : 0;
+            if (criticos > 0) {
+                lblAlertaBajoStock.setText("Alerta: " + criticos + " producto(s) por agotarse");
+                lblAlertaBajoStock.setForeground(new java.awt.Color(180, 30, 30));
+                chkBajoStock.setForeground(new java.awt.Color(180, 30, 30));
+                panelAlertaStock.setBackground(new java.awt.Color(255, 240, 240));
+                panelAlertaStock.setBorder(javax.swing.BorderFactory.createCompoundBorder(
+                    javax.swing.BorderFactory.createLineBorder(new java.awt.Color(220, 110, 110), 1, true),
+                    javax.swing.BorderFactory.createEmptyBorder(2, 10, 2, 10)
+                ));
+            } else {
+                lblAlertaBajoStock.setText("Stock saludable (0 productos críticos)");
+                lblAlertaBajoStock.setForeground(new java.awt.Color(34, 125, 50));
+                chkBajoStock.setForeground(new java.awt.Color(34, 125, 50));
+                panelAlertaStock.setBackground(new java.awt.Color(238, 249, 240));
+                panelAlertaStock.setBorder(javax.swing.BorderFactory.createCompoundBorder(
+                    javax.swing.BorderFactory.createLineBorder(new java.awt.Color(130, 195, 140), 1, true),
+                    javax.swing.BorderFactory.createEmptyBorder(2, 10, 2, 10)
+                ));
+            }
+        } catch (SQLException ignored) {}
     }
 
     private void seleccionarProductoTabla() {
@@ -262,6 +316,7 @@ public class AdminInvPage extends javax.swing.JFrame {
         } catch (SQLException e) {
             JOptionPane.showMessageDialog(this, "Error al buscar: " + e.getMessage());
         }
+        actualizarResumenBajoStock();
     }
 
     private void eliminarProducto() {
