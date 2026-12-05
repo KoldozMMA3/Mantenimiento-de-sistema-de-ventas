@@ -1,7 +1,18 @@
 package views;
+import Utils.PrefijoPaisUtil;
 import posglagerman.ConexionDB;
+import java.io.File;
+import java.io.FileWriter;
+import java.io.IOException;
 import java.sql.*;
+import java.text.SimpleDateFormat;
+import java.util.Date;
+import javax.swing.JCheckBox;
+import javax.swing.JComboBox;
+import javax.swing.JFileChooser;
+import javax.swing.JLabel;
 import javax.swing.JOptionPane;
+import javax.swing.JTextField;
 import javax.swing.table.DefaultTableModel;
 
 /**
@@ -11,6 +22,9 @@ import javax.swing.table.DefaultTableModel;
 public class CompraAProveedoresPage extends javax.swing.JFrame {
     
     private static final java.util.logging.Logger logger = java.util.logging.Logger.getLogger(CompraAProveedoresPage.class.getName());
+    private JComboBox<String> cmbPrefijoCompra;
+    private JTextField txtTelefonoCompra;
+    private JCheckBox chkIncluirTelVoucherCompra;
     
     // R29: Procesar código recibido desde escáner Bluetooth HID / USB acumulando +1 automáticamente
     private void procesarCodigoEscaneado(String codigo) {
@@ -160,6 +174,86 @@ public class CompraAProveedoresPage extends javax.swing.JFrame {
     }
 
 
+    private void cargarTelefonoProveedorSeleccionado() {
+        if (cmbPrefijoCompra == null || txtTelefonoCompra == null) return;
+        Object sel = cmbProveedor.getSelectedItem();
+        if (sel == null) {
+            txtTelefonoCompra.setText("");
+            return;
+        }
+        String sql = "SELECT IFNULL(contacto_proveedor, '') AS contacto FROM Proveedor WHERE nombre_proveedor = ?";
+        try (Connection c = ConexionDB.getConexion();
+             PreparedStatement ps = c.prepareStatement(sql)) {
+            ps.setString(1, sel.toString());
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    String contacto = rs.getString("contacto");
+                    txtTelefonoCompra.setText(PrefijoPaisUtil.separarPrefijoYNumero(contacto, cmbPrefijoCompra));
+                }
+            }
+        } catch (SQLException ignored) {}
+    }
+
+    private void generarVoucherCompra(String nombreProveedor, String rutProveedor, long totalCompra, String telefonoCompleto, boolean incluirTelEnVoucher) {
+        DefaultTableModel modelo = (DefaultTableModel) tblCompra.getModel();
+
+        StringBuilder voucher = new StringBuilder();
+        voucher.append("========================================\n");
+        voucher.append("     VERDULERÍA GLAGERMAN - COMPRA      \n");
+        voucher.append("========================================\n");
+        SimpleDateFormat sdf = new SimpleDateFormat("dd/MM/yyyy HH:mm:ss");
+        voucher.append("Fecha:      ").append(sdf.format(new Date())).append("\n");
+        String resp = posglagerman.Sesion.username != null ? posglagerman.Sesion.username.toUpperCase() : "SISTEMA";
+        voucher.append("Responsable:").append(" ").append(resp).append("\n");
+        voucher.append("Proveedor:  ").append(nombreProveedor).append("\n");
+        voucher.append("RUT:        ").append(rutProveedor).append("\n");
+        if (incluirTelEnVoucher && telefonoCompleto != null && !"-".equals(telefonoCompleto)) {
+            voucher.append("Teléfono:   ").append(telefonoCompleto).append("\n");
+        }
+        voucher.append("----------------------------------------\n");
+        voucher.append(String.format("%-15s %-10s %-10s\n", "Producto", "Cant.", "Subtotal"));
+        voucher.append("----------------------------------------\n");
+        for (int i = 0; i < modelo.getRowCount(); i++) {
+            String prod = modelo.getValueAt(i, 0).toString();
+            String cant = modelo.getValueAt(i, 1).toString();
+            String sub = "S/" + modelo.getValueAt(i, 3).toString();
+            if (prod.length() > 14) prod = prod.substring(0, 14);
+            voucher.append(String.format("%-15s %-10s %-10s\n", prod, cant, sub));
+        }
+        voucher.append("----------------------------------------\n");
+        voucher.append(String.format("%-26s S/ %d\n", "TOTAL COMPRA:", totalCompra));
+        voucher.append("========================================\n");
+
+        int opc = JOptionPane.showConfirmDialog(
+            this,
+            "Compra registrada satisfactoriamente.\nTotal: S/ " + totalCompra +
+            (!"-".equals(telefonoCompleto) ? "\nTeléfono registrado: " + telefonoCompleto : "") +
+            "\n\n¿Desea guardar el comprobante (voucher) de compra?",
+            "Compra Exitosa",
+            JOptionPane.YES_NO_OPTION,
+            JOptionPane.INFORMATION_MESSAGE
+        );
+
+        if (opc == JOptionPane.YES_OPTION) {
+            JFileChooser fc = new JFileChooser();
+            fc.setDialogTitle("Guardar Voucher de Compra");
+            SimpleDateFormat sdfFile = new SimpleDateFormat("yyyyMMdd_HHmmss");
+            fc.setSelectedFile(new File("Voucher_Compra_" + sdfFile.format(new Date()) + ".txt"));
+            if (fc.showSaveDialog(this) == JFileChooser.APPROVE_OPTION) {
+                File destino = fc.getSelectedFile();
+                if (!destino.getName().toLowerCase().endsWith(".txt")) {
+                    destino = new File(destino.getAbsolutePath() + ".txt");
+                }
+                try (FileWriter fw = new FileWriter(destino)) {
+                    fw.write(voucher.toString());
+                    JOptionPane.showMessageDialog(this, "Comprobante guardado en:\n" + destino.getAbsolutePath());
+                } catch (IOException ex) {
+                    JOptionPane.showMessageDialog(this, "Error al guardar comprobante: " + ex.getMessage(), "Error", JOptionPane.ERROR_MESSAGE);
+                }
+            }
+        }
+    }
+
     private void RegistrarCompra() {
         String nombreProveedor = String.valueOf(cmbProveedor.getSelectedItem());
         if (nombreProveedor == null || nombreProveedor.trim().isEmpty()) {
@@ -173,6 +267,19 @@ public class CompraAProveedoresPage extends javax.swing.JFrame {
             return;
         }
 
+        // R34: Validar y formatear teléfono con código de país si fue ingresado
+        String telLocal = txtTelefonoCompra != null ? txtTelefonoCompra.getText().trim() : "";
+        String telefonoCompleto = "-";
+        if (!telLocal.isEmpty()) {
+            if (!PrefijoPaisUtil.esNumeroValido(cmbPrefijoCompra.getSelectedItem(), telLocal)) {
+                JOptionPane.showMessageDialog(this,
+                    PrefijoPaisUtil.mensajeReglaLongitud(cmbPrefijoCompra.getSelectedItem()),
+                    "Teléfono inválido", JOptionPane.WARNING_MESSAGE);
+                return;
+            }
+            telefonoCompleto = PrefijoPaisUtil.formatearTelefonoCompleto(cmbPrefijoCompra.getSelectedItem(), telLocal);
+        }
+
         // Calcular el total desde la tabla (por si txtTotal está desactualizado)
         double totalCompraDouble = 0.0;
         for (int i = 0; i < modelo.getRowCount(); i++) {
@@ -181,7 +288,7 @@ public class CompraAProveedoresPage extends javax.swing.JFrame {
                 totalCompraDouble += Double.parseDouble(v.toString());
             }
         }
-        long totalCompra = Math.round(totalCompraDouble); // Se inserta entero en pesos
+        long totalCompra = Math.round(totalCompraDouble); // Se inserta entero
 
         try (Connection conex = ConexionDB.getConexion()) {
 
@@ -192,6 +299,11 @@ public class CompraAProveedoresPage extends javax.swing.JFrame {
                         JOptionPane.ERROR_MESSAGE);
                 return;
             }
+
+            // R34: Asegurar columna telefono_contacto en compra
+            try (Statement stCol = conex.createStatement()) {
+                stCol.execute("ALTER TABLE compra ADD COLUMN telefono_contacto TEXT DEFAULT '-'");
+            } catch (SQLException ignored) {}
 
             try {
                 conex.setAutoCommit(false);
@@ -214,15 +326,16 @@ public class CompraAProveedoresPage extends javax.swing.JFrame {
                     }
                 }
 
-                // Insertar la compra (incluyendo total_compra)
+                // Insertar la compra (incluyendo total_compra y telefono_contacto - R34)
                 int idCompra;
                 try (PreparedStatement psCompra = conex.prepareStatement(
-                         "INSERT INTO Compra (fecha_compra, rut_proveedor, total_compra) " +
-                         "VALUES (datetime('now','localtime'), ?, ?)",
+                         "INSERT INTO Compra (fecha_compra, rut_proveedor, total_compra, telefono_contacto) " +
+                         "VALUES (datetime('now','localtime'), ?, ?, ?)",
                          Statement.RETURN_GENERATED_KEYS)) {
 
                     psCompra.setString(1, rutProveedor);
                     psCompra.setLong(2, totalCompra);
+                    psCompra.setString(3, telefonoCompleto);
                     psCompra.executeUpdate();
 
                     try (ResultSet rsCompraID = psCompra.getGeneratedKeys()) {
@@ -277,8 +390,10 @@ public class CompraAProveedoresPage extends javax.swing.JFrame {
                 }
 
                 conex.commit();
-                JOptionPane.showMessageDialog(this,
-                    "Compra registrada satisfactoriamente.\nTotal: $ " + totalCompra);
+
+                // R34: Generar comprobante (voucher) opcional con teléfono internacional
+                boolean incluirTel = chkIncluirTelVoucherCompra != null && chkIncluirTelVoucherCompra.isSelected();
+                generarVoucherCompra(nombreProveedor, rutProveedor, totalCompra, telefonoCompleto, incluirTel);
 
                 // Limpiar tabla y total
                 modelo.setRowCount(0);
@@ -373,6 +488,39 @@ public class CompraAProveedoresPage extends javax.swing.JFrame {
         );
         jPanel1.add(lblEstadoLector);
         // --- FIN REQ R26 / R29 ---
+
+        // --- INICIO REQ R34: Teléfono con prefijo de país y opción en voucher de compra ---
+        JLabel lblTelCompra = new JLabel("Tel. Contacto:");
+        lblTelCompra.setFont(new java.awt.Font("SansSerif", java.awt.Font.PLAIN, 14));
+        lblTelCompra.setBounds(225, txtTotal.getY() + 3, 98, 22);
+        jPanel1.add(lblTelCompra);
+
+        cmbPrefijoCompra = PrefijoPaisUtil.crearComboPrefijos();
+        cmbPrefijoCompra.setBounds(325, txtTotal.getY(), 145, 28);
+        jPanel1.add(cmbPrefijoCompra);
+
+        txtTelefonoCompra = new JTextField();
+        txtTelefonoCompra.setBackground(new java.awt.Color(237, 237, 237));
+        txtTelefonoCompra.setFont(new java.awt.Font("SansSerif", java.awt.Font.PLAIN, 13));
+        txtTelefonoCompra.setBounds(478, txtTotal.getY(), 150, 28);
+        txtTelefonoCompra.addKeyListener(new java.awt.event.KeyAdapter() {
+            @Override
+            public void keyTyped(java.awt.event.KeyEvent evt) {
+                if (!Character.isDigit(evt.getKeyChar()) || txtTelefonoCompra.getText().length() >= 12) {
+                    evt.consume();
+                }
+            }
+        });
+        jPanel1.add(txtTelefonoCompra);
+
+        chkIncluirTelVoucherCompra = new JCheckBox("Incluir teléfono en voucher", true);
+        chkIncluirTelVoucherCompra.setBackground(new java.awt.Color(250, 250, 250));
+        chkIncluirTelVoucherCompra.setFont(new java.awt.Font("SansSerif", java.awt.Font.PLAIN, 12));
+        chkIncluirTelVoucherCompra.setBounds(325, txtTotal.getY() + 34, 240, 24);
+        jPanel1.add(chkIncluirTelVoucherCompra);
+
+        cargarTelefonoProveedorSeleccionado();
+        // --- FIN REQ R34 ---
 
         // 2. Atajos Globales
         javax.swing.InputMap inputMap = jPanel1.getInputMap(javax.swing.JComponent.WHEN_IN_FOCUSED_WINDOW);
@@ -714,7 +862,7 @@ public class CompraAProveedoresPage extends javax.swing.JFrame {
     }//GEN-LAST:event_cmdCompraActionPerformed
 
     private void cmbProveedorActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_cmbProveedorActionPerformed
-        // TODO add your handling code here:
+        cargarTelefonoProveedorSeleccionado();
     }//GEN-LAST:event_cmbProveedorActionPerformed
 
     /**

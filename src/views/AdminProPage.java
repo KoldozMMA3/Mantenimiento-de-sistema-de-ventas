@@ -1,15 +1,19 @@
 package views;
 
+import Utils.PrefijoPaisUtil;
 import Utils.ValidarRut;
 import java.awt.HeadlessException;
 import posglagerman.ConexionDB;
 import java.sql.*;
+import javax.swing.JComboBox;
+import javax.swing.JLabel;
 import javax.swing.JOptionPane;
 import javax.swing.table.DefaultTableModel;
 
 public class AdminProPage extends javax.swing.JFrame {
     
     private static final java.util.logging.Logger logger = java.util.logging.Logger.getLogger(AdminProPage.class.getName());
+    private JComboBox<String> cmbPrefijoProveedor;
 
     /**
      * Creates new form AdminProPage
@@ -18,6 +22,26 @@ public class AdminProPage extends javax.swing.JFrame {
         initComponents();
         setLocationRelativeTo(null);
         setResizable(false);
+
+        // R34: Selector de código de país junto al campo de teléfono de proveedor
+        JLabel lblPais = new JLabel("Prefijo país:");
+        lblPais.setFont(new java.awt.Font("SansSerif", java.awt.Font.PLAIN, 13));
+        lblPais.setBounds(txtTelefono.getX() + txtTelefono.getWidth() + 14, txtTelefono.getY() + 2, 76, 22);
+        getContentPane().add(lblPais);
+
+        cmbPrefijoProveedor = PrefijoPaisUtil.crearComboPrefijos();
+        cmbPrefijoProveedor.setBounds(txtTelefono.getX() + txtTelefono.getWidth() + 92, txtTelefono.getY(), 155, txtTelefono.getHeight());
+        getContentPane().add(cmbPrefijoProveedor);
+
+        txtTelefono.addKeyListener(new java.awt.event.KeyAdapter() {
+            @Override
+            public void keyTyped(java.awt.event.KeyEvent evt) {
+                if (!Character.isDigit(evt.getKeyChar()) || txtTelefono.getText().length() >= 12) {
+                    evt.consume();
+                }
+            }
+        });
+
         ListarProveedores();
         //setIconImage(new javax.swing.ImageIcon(getClass().getResource("/images/gg.png")).getImage());
     }
@@ -302,6 +326,13 @@ public class AdminProPage extends javax.swing.JFrame {
             JOptionPane.showMessageDialog(this, "Por favor completa todos los campos.", "Campos vacíos", JOptionPane.WARNING_MESSAGE);
             return;
         }
+        if (!PrefijoPaisUtil.esNumeroValido(cmbPrefijoProveedor.getSelectedItem(), telefono)) {
+            JOptionPane.showMessageDialog(this,
+                PrefijoPaisUtil.mensajeReglaLongitud(cmbPrefijoProveedor.getSelectedItem()),
+                "Teléfono inválido", JOptionPane.WARNING_MESSAGE);
+            return;
+        }
+        String telefonoCompleto = PrefijoPaisUtil.formatearTelefonoCompleto(cmbPrefijoProveedor.getSelectedItem(), telefono);
 
         String sql = "INSERT INTO proveedor (rut_proveedor, nombre_proveedor, contacto_proveedor, direccion_proveedor) "
                    + "VALUES (?, ?, ?, ?)";
@@ -316,7 +347,7 @@ public class AdminProPage extends javax.swing.JFrame {
             try (PreparedStatement ps = conn.prepareStatement(sql)) {
                 ps.setString(1, rut);
                 ps.setString(2, nombre);
-                ps.setString(3, telefono);
+                ps.setString(3, telefonoCompleto);
                 ps.setString(4, direccion);
                 ps.executeUpdate();
             }
@@ -328,6 +359,7 @@ public class AdminProPage extends javax.swing.JFrame {
             txtTelefono.setText("");
             txtNombre.setText("");
             txtDireccion.setText("");
+            cmbPrefijoProveedor.setSelectedIndex(0);
 
         } catch (SQLException e) {
             String msg = e.getMessage() != null ? e.getMessage().toLowerCase() : "";
@@ -358,11 +390,13 @@ public class AdminProPage extends javax.swing.JFrame {
 
     private void tblProveedoresMouseClicked(java.awt.event.MouseEvent evt) {//GEN-FIRST:event_tblProveedoresMouseClicked
         int rowSeleccionada = tblProveedores.getSelectedRow();
+        if (rowSeleccionada == -1) return;
         
         DefaultTableModel model = (DefaultTableModel) tblProveedores.getModel();
         txtRut.setText(String.valueOf(model.getValueAt(rowSeleccionada, 0)));
         txtNombre.setText(String.valueOf(model.getValueAt(rowSeleccionada, 1)));
-        txtTelefono.setText(String.valueOf(model.getValueAt(rowSeleccionada, 2)));
+        String contactoGuardado = String.valueOf(model.getValueAt(rowSeleccionada, 2));
+        txtTelefono.setText(PrefijoPaisUtil.separarPrefijoYNumero(contactoGuardado, cmbPrefijoProveedor));
         txtDireccion.setText(String.valueOf(model.getValueAt(rowSeleccionada, 3)));
     }//GEN-LAST:event_tblProveedoresMouseClicked
 
@@ -390,6 +424,17 @@ public class AdminProPage extends javax.swing.JFrame {
             return;
         }
 
+        String telefonoCompleto = telefono;
+        if (!telefono.isEmpty()) {
+            if (!PrefijoPaisUtil.esNumeroValido(cmbPrefijoProveedor.getSelectedItem(), telefono)) {
+                JOptionPane.showMessageDialog(this,
+                    PrefijoPaisUtil.mensajeReglaLongitud(cmbPrefijoProveedor.getSelectedItem()),
+                    "Teléfono inválido", JOptionPane.WARNING_MESSAGE);
+                return;
+            }
+            telefonoCompleto = PrefijoPaisUtil.formatearTelefonoCompleto(cmbPrefijoProveedor.getSelectedItem(), telefono);
+        }
+
         DefaultTableModel m = (DefaultTableModel) tblProveedores.getModel();
         String rutOriginal = String.valueOf(m.getValueAt(rowSeleccionada, 0));
 
@@ -406,7 +451,7 @@ public class AdminProPage extends javax.swing.JFrame {
 
             ps.setString(1, rut);
             ps.setString(2, nombre);
-            ps.setString(3, telefono);
+            ps.setString(3, telefonoCompleto);
             ps.setString(4, direccion);
             ps.setString(5, rutOriginal);
 

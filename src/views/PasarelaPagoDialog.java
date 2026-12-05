@@ -12,6 +12,7 @@ import java.io.File;
 import java.net.URL;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import Utils.PrefijoPaisUtil;
 
 public class PasarelaPagoDialog extends JDialog {
 
@@ -39,6 +40,9 @@ public class PasarelaPagoDialog extends JDialog {
 
     // Componentes Efectivo
     private JTextField txtMonedasExtra;
+    private JComboBox<String> cmbPrefijoEfectivo;
+    private JTextField txtCelularEfectivo;
+    private JCheckBox chkIncluirTelEfectivo;
     private JLabel lblMontoRecibido;
     private JLabel lblVuelto;
     private JLabel lblDetalleBilletes;
@@ -51,7 +55,9 @@ public class PasarelaPagoDialog extends JDialog {
     private JPanel panelContenedorModos;
     private CardLayout cardLayout;
     private JTextField txtDni;
+    private JComboBox<String> cmbPrefijoDigital;
     private JTextField txtCelular;
+    private JCheckBox chkIncluirTelDigital;
     private JTextField txtMontoDigital;
 
     // Componentes Pago Mixto (R30)
@@ -60,7 +66,9 @@ public class PasarelaPagoDialog extends JDialog {
     private JTextField txtMonedasExtraMixto;
     private JComboBox<String> cmbBilleteraMixto;
     private JTextField txtDniMixto;
+    private JComboBox<String> cmbPrefijoMixto;
     private JTextField txtCelularMixto;
+    private JCheckBox chkIncluirTelMixto;
     private JTextField txtMontoDigitalMixto;
     private JLabel lblDetalleBilletesMixto;
     private JLabel lblEfectivoMixto;
@@ -265,12 +273,12 @@ public class PasarelaPagoDialog extends JDialog {
 
         panel.add(panelBilletes, BorderLayout.CENTER);
 
-        // Panel inferior de resumen de Efectivo y Vuelto
-        JPanel panelResumen = new JPanel(new GridLayout(4, 1, 6, 6));
+        // Panel inferior de resumen de Efectivo, Teléfono Opcional y Vuelto
+        JPanel panelResumen = new JPanel(new GridLayout(5, 1, 5, 5));
         panelResumen.setBackground(Color.WHITE);
         panelResumen.setBorder(BorderFactory.createCompoundBorder(
             new LineBorder(new Color(168, 197, 227), 2),
-            new EmptyBorder(12, 18, 12, 18)
+            new EmptyBorder(10, 18, 10, 18)
         ));
 
         JPanel filaMonedas = new JPanel(new FlowLayout(FlowLayout.LEFT, 10, 0));
@@ -304,6 +312,31 @@ public class PasarelaPagoDialog extends JDialog {
         filaMonedas.add(txtMonedasExtra);
         filaMonedas.add(btnReiniciarBilletes);
 
+        // R34: Teléfono opcional del cliente con selector de código de país y opción de incluir en voucher
+        JPanel filaTelefonoEfectivo = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 0));
+        filaTelefonoEfectivo.setOpaque(false);
+        JLabel lblTelEf = new JLabel("Teléfono cliente (opcional):");
+        lblTelEf.setFont(new Font("Segoe UI", Font.PLAIN, 13));
+        cmbPrefijoEfectivo = PrefijoPaisUtil.crearComboPrefijos();
+        txtCelularEfectivo = new JTextField(12);
+        txtCelularEfectivo.setFont(new Font("Segoe UI", Font.PLAIN, 13));
+        txtCelularEfectivo.addKeyListener(new KeyAdapter() {
+            @Override
+            public void keyTyped(KeyEvent e) {
+                if (!Character.isDigit(e.getKeyChar()) || txtCelularEfectivo.getText().length() >= 12) {
+                    e.consume();
+                }
+            }
+        });
+        chkIncluirTelEfectivo = new JCheckBox("Incluir teléfono en voucher", true);
+        chkIncluirTelEfectivo.setOpaque(false);
+        chkIncluirTelEfectivo.setFont(new Font("Segoe UI", Font.PLAIN, 12));
+
+        filaTelefonoEfectivo.add(lblTelEf);
+        filaTelefonoEfectivo.add(cmbPrefijoEfectivo);
+        filaTelefonoEfectivo.add(txtCelularEfectivo);
+        filaTelefonoEfectivo.add(chkIncluirTelEfectivo);
+
         lblDetalleBilletes = new JLabel("Billetes recibidos: Ninguno");
         lblDetalleBilletes.setFont(new Font("Segoe UI", Font.ITALIC, 14));
 
@@ -314,6 +347,7 @@ public class PasarelaPagoDialog extends JDialog {
         lblVuelto.setFont(new Font("Segoe UI", Font.BOLD, 20));
 
         panelResumen.add(filaMonedas);
+        panelResumen.add(filaTelefonoEfectivo);
         panelResumen.add(lblDetalleBilletes);
         panelResumen.add(lblMontoRecibido);
         panelResumen.add(lblVuelto);
@@ -357,22 +391,28 @@ public class PasarelaPagoDialog extends JDialog {
         panel.add(txtDni, gbc);
 
         gbc.gridy = 2; gbc.gridx = 0;
-        JLabel lbl2 = new JLabel("Número de Celular (9 dígitos):");
+        JLabel lbl2 = new JLabel("Número de Celular:");
         lbl2.setFont(new Font("Segoe UI", Font.BOLD, 15));
         panel.add(lbl2, gbc);
 
-        txtCelular = new JTextField(15);
+        JPanel panelTelDigital = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
+        panelTelDigital.setOpaque(false);
+        cmbPrefijoDigital = PrefijoPaisUtil.crearComboPrefijos();
+        cmbPrefijoDigital.setFont(new Font("Segoe UI", Font.PLAIN, 14));
+        txtCelular = new JTextField(12);
         txtCelular.setFont(new Font("Segoe UI", Font.PLAIN, 16));
         txtCelular.addKeyListener(new KeyAdapter() {
             @Override
             public void keyTyped(KeyEvent e) {
-                if (!Character.isDigit(e.getKeyChar()) || txtCelular.getText().length() >= 9) {
+                if (!Character.isDigit(e.getKeyChar()) || txtCelular.getText().length() >= 12) {
                     e.consume();
                 }
             }
         });
+        panelTelDigital.add(cmbPrefijoDigital);
+        panelTelDigital.add(txtCelular);
         gbc.gridx = 1;
-        panel.add(txtCelular, gbc);
+        panel.add(panelTelDigital, gbc);
 
         gbc.gridy = 3; gbc.gridx = 0;
         JLabel lbl3 = new JLabel("Monto Pagado (S/):");
@@ -389,6 +429,12 @@ public class PasarelaPagoDialog extends JDialog {
         });
         gbc.gridx = 1;
         panel.add(txtMontoDigital, gbc);
+
+        gbc.gridy = 4; gbc.gridx = 0; gbc.gridwidth = 2;
+        chkIncluirTelDigital = new JCheckBox("Incluir número de teléfono en el comprobante (voucher)", true);
+        chkIncluirTelDigital.setOpaque(false);
+        chkIncluirTelDigital.setFont(new Font("Segoe UI", Font.PLAIN, 14));
+        panel.add(chkIncluirTelDigital, gbc);
 
         return panel;
     }
@@ -569,19 +615,24 @@ public class PasarelaPagoDialog extends JDialog {
 
         gbc.gridwidth = 1;
         gbc.gridy = 3; gbc.gridx = 0;
-        panelDigitalParte.add(new JLabel("Celular (9 dígitos):"), gbc);
-        txtCelularMixto = new JTextField(12);
+        panelDigitalParte.add(new JLabel("Celular:"), gbc);
+        JPanel panelTelMixto = new JPanel(new BorderLayout(4, 0));
+        panelTelMixto.setOpaque(false);
+        cmbPrefijoMixto = PrefijoPaisUtil.crearComboPrefijos();
+        txtCelularMixto = new JTextField(10);
         txtCelularMixto.setFont(new Font("Segoe UI", Font.PLAIN, 13));
         txtCelularMixto.addKeyListener(new KeyAdapter() {
             @Override
             public void keyTyped(KeyEvent e) {
-                if (!Character.isDigit(e.getKeyChar()) || txtCelularMixto.getText().length() >= 9) {
+                if (!Character.isDigit(e.getKeyChar()) || txtCelularMixto.getText().length() >= 12) {
                     e.consume();
                 }
             }
         });
+        panelTelMixto.add(cmbPrefijoMixto, BorderLayout.WEST);
+        panelTelMixto.add(txtCelularMixto, BorderLayout.CENTER);
         gbc.gridx = 1; gbc.gridwidth = 2;
-        panelDigitalParte.add(txtCelularMixto, gbc);
+        panelDigitalParte.add(panelTelMixto, gbc);
 
         gbc.gridwidth = 1;
         gbc.gridy = 4; gbc.gridx = 0;
@@ -613,6 +664,12 @@ public class PasarelaPagoDialog extends JDialog {
         });
         gbc.gridx = 2;
         panelDigitalParte.add(btnCompletarSaldo, gbc);
+
+        gbc.gridy = 5; gbc.gridx = 0; gbc.gridwidth = 3;
+        chkIncluirTelMixto = new JCheckBox("Incluir teléfono en el comprobante (voucher)", true);
+        chkIncluirTelMixto.setOpaque(false);
+        chkIncluirTelMixto.setFont(new Font("Segoe UI", Font.PLAIN, 12));
+        panelDigitalParte.add(chkIncluirTelMixto, gbc);
 
         // Derecha: Resumen Total Mixto y Vuelto
         JPanel panelResumenMixto = new JPanel(new GridLayout(5, 1, 4, 4));
@@ -794,6 +851,17 @@ public class PasarelaPagoDialog extends JDialog {
                 return;
             }
             long vuelto = recibido - totalVenta;
+            String telLocalEf = txtCelularEfectivo.getText().trim();
+            String telCompletoEf = "-";
+            if (!telLocalEf.isEmpty()) {
+                if (!PrefijoPaisUtil.esNumeroValido(cmbPrefijoEfectivo.getSelectedItem(), telLocalEf)) {
+                    JOptionPane.showMessageDialog(this,
+                        PrefijoPaisUtil.mensajeReglaLongitud(cmbPrefijoEfectivo.getSelectedItem()),
+                        "Teléfono inválido", JOptionPane.WARNING_MESSAGE);
+                    return;
+                }
+                telCompletoEf = PrefijoPaisUtil.formatearTelefonoCompleto(cmbPrefijoEfectivo.getSelectedItem(), telLocalEf);
+            }
 
             // Guardar datos para la Base de Datos
             this.metodoPagoBD = "EFECTIVO";
@@ -802,12 +870,16 @@ public class PasarelaPagoDialog extends JDialog {
             this.montoDigitalBD = 0;
             this.vueltoBD = vuelto;
             this.dniClienteBD = "-";
-            this.celularClienteBD = "-";
+            this.celularClienteBD = telCompletoEf;
             this.detalleBilletesBD = construirDesgloseBilletes();
 
+            String lineaTelEf = (!"-".equals(telCompletoEf) && chkIncluirTelEfectivo.isSelected())
+                ? "Teléfono:       " + telCompletoEf + "\n"
+                : "";
             resumenPagoTicket =
                 "Método de Pago: EFECTIVO\n" +
                 "Billetes:       " + this.detalleBilletesBD + "\n" +
+                lineaTelEf +
                 "Monto Recibido: S/ " + recibido + "\n" +
                 "Vuelto Caja:    S/ " + vuelto + "\n";
             pagoConfirmado = true;
@@ -816,7 +888,7 @@ public class PasarelaPagoDialog extends JDialog {
             String billetera = String.valueOf(cmbBilleteraMixto.getSelectedItem());
             long efectivoRecibido = obtenerTotalEfectivoMixto();
             String dni = txtDniMixto.getText().trim();
-            String celular = txtCelularMixto.getText().trim();
+            String celularLocal = txtCelularMixto.getText().trim();
             String montoDigitalStr = txtMontoDigitalMixto.getText().trim();
 
             if (efectivoRecibido <= 0) {
@@ -829,10 +901,11 @@ public class PasarelaPagoDialog extends JDialog {
                 JOptionPane.showMessageDialog(this, "Ingresa un DNI válido de 8 dígitos para el pago por " + billetera + ".", "Datos incompletos", JOptionPane.WARNING_MESSAGE);
                 return;
             }
-            if (celular.length() != 9) {
-                JOptionPane.showMessageDialog(this, "Ingresa un número de celular válido de 9 dígitos para el pago por " + billetera + ".", "Datos incompletos", JOptionPane.WARNING_MESSAGE);
+            if (!PrefijoPaisUtil.esNumeroValido(cmbPrefijoMixto.getSelectedItem(), celularLocal)) {
+                JOptionPane.showMessageDialog(this, PrefijoPaisUtil.mensajeReglaLongitud(cmbPrefijoMixto.getSelectedItem()), "Datos incompletos", JOptionPane.WARNING_MESSAGE);
                 return;
             }
+            String celularCompleto = PrefijoPaisUtil.formatearTelefonoCompleto(cmbPrefijoMixto.getSelectedItem(), celularLocal);
 
             long montoDigital;
             try {
@@ -872,9 +945,12 @@ public class PasarelaPagoDialog extends JDialog {
             this.montoDigitalBD = montoDigital;
             this.vueltoBD = vuelto;
             this.dniClienteBD = dni;
-            this.celularClienteBD = celular;
+            this.celularClienteBD = celularCompleto;
             this.detalleBilletesBD = "Efectivo: S/" + efectivoRecibido + " [" + desgloseEfectivo + "] | " + billetera + ": S/" + montoDigital;
 
+            String lineaCelMixto = chkIncluirTelMixto.isSelected()
+                ? "  Nro. Celular: " + celularCompleto + "\n"
+                : "";
             resumenPagoTicket =
                 "Método de Pago: " + this.metodoPagoBD + "\n" +
                 "----------------------------------------\n" +
@@ -882,7 +958,7 @@ public class PasarelaPagoDialog extends JDialog {
                 "  Billetes:     " + desgloseEfectivo + "\n" +
                 "* " + billetera + ":         S/ " + montoDigital + "\n" +
                 "  DNI Cliente:  " + dni + "\n" +
-                "  Nro. Celular: " + celular + "\n" +
+                lineaCelMixto +
                 "----------------------------------------\n" +
                 "Total Recibido: S/ " + sumaTotal + "\n" +
                 "Vuelto Caja:    S/ " + vuelto + "\n";
@@ -891,17 +967,19 @@ public class PasarelaPagoDialog extends JDialog {
         } else {
             String metodo = rbYape.isSelected() ? "YAPE" : "PLIN";
             String dni = txtDni.getText().trim();
-            String celular = txtCelular.getText().trim();
+            String celularLocal = txtCelular.getText().trim();
             String montoStr = txtMontoDigital.getText().trim();
 
             if (dni.length() != 8) {
                 JOptionPane.showMessageDialog(this, "Ingresa un DNI válido de 8 dígitos.", "Datos incompletos", JOptionPane.WARNING_MESSAGE);
                 return;
             }
-            if (celular.length() != 9) {
-                JOptionPane.showMessageDialog(this, "Ingresa un número de celular válido de 9 dígitos.", "Datos incompletos", JOptionPane.WARNING_MESSAGE);
+            if (!PrefijoPaisUtil.esNumeroValido(cmbPrefijoDigital.getSelectedItem(), celularLocal)) {
+                JOptionPane.showMessageDialog(this, PrefijoPaisUtil.mensajeReglaLongitud(cmbPrefijoDigital.getSelectedItem()), "Datos incompletos", JOptionPane.WARNING_MESSAGE);
                 return;
             }
+            String celularCompleto = PrefijoPaisUtil.formatearTelefonoCompleto(cmbPrefijoDigital.getSelectedItem(), celularLocal);
+
             long montoPagado;
             try {
                 montoPagado = Long.parseLong(montoStr);
@@ -923,13 +1001,16 @@ public class PasarelaPagoDialog extends JDialog {
             this.montoDigitalBD = montoPagado;
             this.vueltoBD = vuelto;
             this.dniClienteBD = dni;
-            this.celularClienteBD = celular;
+            this.celularClienteBD = celularCompleto;
             this.detalleBilletesBD = "Transferencia " + metodo;
 
+            String lineaCelDigital = chkIncluirTelDigital.isSelected()
+                ? "Nro. Celular:   " + celularCompleto + "\n"
+                : "";
             resumenPagoTicket =
                 "Método de Pago: " + metodo + "\n" +
                 "DNI Cliente:    " + dni + "\n" +
-                "Nro. Celular:   " + celular + "\n" +
+                lineaCelDigital +
                 "Monto Pagado:   S/ " + montoPagado + "\n";
             pagoConfirmado = true;
             dispose();

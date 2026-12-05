@@ -153,11 +153,21 @@ public ReportesPage() {
     
     
     private int cargarCompras(String inicio, String fin) {
-        DefaultTableModel model = (DefaultTableModel) tblCompras.getModel();
-        model.setRowCount(0);
+        DefaultTableModel model = new DefaultTableModel(
+            new Object[][]{},
+            new String[]{"Fecha", "Proveedor", "Teléfono Contacto", "Total"}
+        ) {
+            @Override
+            public boolean isCellEditable(int row, int column) {
+                return false;
+            }
+        };
+        tblCompras.setModel(model);
 
-        String sql = "SELECT fecha_compra, total_compra, rut_proveedor FROM Compra "
-                   + "WHERE DATE(fecha_compra) BETWEEN DATE(?) AND DATE(?)";
+        String sql = "SELECT fecha_compra, total_compra, rut_proveedor, "
+                   + "COALESCE(telefono_contacto, '-') AS telefono_contacto FROM Compra "
+                   + "WHERE DATE(fecha_compra) BETWEEN DATE(?) AND DATE(?) "
+                   + "ORDER BY fecha_compra DESC";
 
         int totalGeneral = 0;
 
@@ -182,20 +192,25 @@ public ReportesPage() {
             return 0;
         }
 
-        try (Connection c = conn;
-             PreparedStatement ps = c.prepareStatement(sql)) {
+        try (Connection c = conn) {
+            try (Statement st = c.createStatement()) {
+                st.execute("ALTER TABLE compra ADD COLUMN telefono_contacto TEXT DEFAULT '-'");
+            } catch (SQLException ignored) {}
 
-            ps.setString(1, inicio);
-            ps.setString(2, fin);
+            try (PreparedStatement ps = c.prepareStatement(sql)) {
+                ps.setString(1, inicio);
+                ps.setString(2, fin);
 
-            try (ResultSet rs = ps.executeQuery()) {
-                while (rs.next()) {
-                    String fecha = rs.getString("fecha_compra");
-                    int total = rs.getInt("total_compra");
-                    String proveedor = rs.getString("rut_proveedor");
+                try (ResultSet rs = ps.executeQuery()) {
+                    while (rs.next()) {
+                        String fecha = rs.getString("fecha_compra");
+                        int total = rs.getInt("total_compra");
+                        String proveedor = rs.getString("rut_proveedor");
+                        String telefono = rs.getString("telefono_contacto");
 
-                    model.addRow(new Object[]{fecha, proveedor, total});
-                    totalGeneral += total;
+                        model.addRow(new Object[]{fecha, proveedor, telefono, total});
+                        totalGeneral += total;
+                    }
                 }
             }
 
@@ -227,7 +242,7 @@ public ReportesPage() {
         };
         tblVentas.setModel(model);
         tblVentas.setAutoResizeMode(javax.swing.JTable.AUTO_RESIZE_OFF);
-        int[] anchos = {145, 70, 175, 75, 75, 95, 65, 85, 90, 260};
+        int[] anchos = {145, 70, 175, 75, 75, 95, 65, 85, 130, 260};
         for (int i = 0; i < anchos.length; i++) {
             tblVentas.getColumnModel().getColumn(i).setPreferredWidth(anchos[i]);
         }
