@@ -197,8 +197,8 @@ public class InicioPage extends javax.swing.JFrame {
         panelBienvenida.add(javax.swing.Box.createVerticalStrut(20));
         panelBienvenida.add(lblDesc);
 
-        // --- NUEVO BOTÓN ADMIN ---
-        if ("ADMIN".equalsIgnoreCase(Sesion.rol)) {
+        // --- NUEVO BOTÓN ADMIN (R33: exclusivo para ADMIN; SUPERVISOR y VENDEDOR no gestionan cuentas) ---
+        if (Sesion.esAdmin()) {
             javax.swing.JButton btnUsuarios = new javax.swing.JButton("Gestión de Usuarios");
             btnUsuarios.setBackground(new java.awt.Color(255, 193, 7)); // Color mostaza distintivo
             btnUsuarios.setFont(new java.awt.Font("SansSerif", java.awt.Font.BOLD, 14));
@@ -226,27 +226,26 @@ public class InicioPage extends javax.swing.JFrame {
         java.awt.Color colorPlomo = new java.awt.Color(211, 211, 211);
         java.awt.Color colorCeleste = new java.awt.Color(168, 197, 227);
 
-        // Saber si el que inició sesión es un vendedor
-        boolean esVendedor = "VENDEDOR".equalsIgnoreCase(Sesion.rol);
+        // R33: ADMIN y SUPERVISOR acceden a Compras, Proveedores, Inventario completo y Reportes.
+        // VENDEDOR solo accede a Ventas y consulta de Inventario.
+        boolean permitirGestion = !bloqueado && Sesion.tienePermisoGestionOperativa();
         
-        // Ventas e Inventario siempre se habilitan si no está bloqueado
+        // Ventas e Inventario siempre se habilitan si hay sesión activa
         btnTopVentas.setEnabled(!bloqueado);
         btnTopVentas.setBackground(bloqueado ? colorPlomo : colorCeleste);
         
         btnTopInventario.setEnabled(!bloqueado);
         btnTopInventario.setBackground(bloqueado ? colorPlomo : colorCeleste);
 
-        // Compras, Proveedores y Reportes SE QUEDAN PLOMOS si es Vendedor
-        boolean restringir = bloqueado || esVendedor;
+        // Compras, Proveedores y Reportes habilitados para ADMIN y SUPERVISOR (plomos para VENDEDOR)
+        btnTopCompras.setEnabled(permitirGestion);
+        btnTopCompras.setBackground(permitirGestion ? colorCeleste : colorPlomo);
         
-        btnTopCompras.setEnabled(!restringir);
-        btnTopCompras.setBackground(restringir ? colorPlomo : colorCeleste);
+        btnTopProveedores.setEnabled(permitirGestion);
+        btnTopProveedores.setBackground(permitirGestion ? colorCeleste : colorPlomo);
         
-        btnTopProveedores.setEnabled(!restringir);
-        btnTopProveedores.setBackground(restringir ? colorPlomo : colorCeleste);
-        
-        btnTopReportes.setEnabled(!restringir);
-        btnTopReportes.setBackground(restringir ? colorPlomo : colorCeleste);
+        btnTopReportes.setEnabled(permitirGestion);
+        btnTopReportes.setBackground(permitirGestion ? colorCeleste : colorPlomo);
     }
 
     // --- MÉTODOS AUXILIARES INTELIGENTES ---

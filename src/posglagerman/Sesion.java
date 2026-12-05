@@ -10,7 +10,11 @@ public class Sesion {
     public static String username = null;
     public static String rol = null;
 
-    // Crea la tabla si no existe e inserta el admin por defecto
+    public static final String ROL_ADMIN = "ADMIN";
+    public static final String ROL_SUPERVISOR = "SUPERVISOR";
+    public static final String ROL_VENDEDOR = "VENDEDOR";
+
+    // Crea la tabla si no existe, inserta el admin por defecto y garantiza un único ADMIN principal (R33)
     public static void inicializarBD() {
         try (Connection conex = ConexionDB.getConexion();
              Statement st = conex.createStatement()) {
@@ -24,6 +28,23 @@ public class Sesion {
             ResultSet rs = st.executeQuery("SELECT COUNT(*) FROM Usuario");
             if (rs.next() && rs.getInt(1) == 0) {
                 st.execute("INSERT INTO Usuario (username, password, rol) VALUES ('admin', 'admin123', 'ADMIN')");
+            }
+            rs.close();
+
+            // R33: Si existían múltiples cuentas ADMIN de versiones anteriores,
+            // conserva únicamente al Administrador principal y convierte las demás a SUPERVISOR.
+            ResultSet rsAdmins = st.executeQuery("SELECT COUNT(*) FROM Usuario WHERE UPPER(rol) = 'ADMIN'");
+            int totalAdmins = rsAdmins.next() ? rsAdmins.getInt(1) : 0;
+            rsAdmins.close();
+
+            if (totalAdmins > 1) {
+                st.execute(
+                    "UPDATE Usuario SET rol = 'SUPERVISOR' " +
+                    "WHERE UPPER(rol) = 'ADMIN' AND id_usuario <> (" +
+                    "  SELECT id_usuario FROM Usuario WHERE UPPER(rol) = 'ADMIN' " +
+                    "  ORDER BY CASE WHEN LOWER(username) = 'admin' THEN 0 ELSE 1 END, id_usuario ASC LIMIT 1" +
+                    ")"
+                );
             }
         } catch (Exception e) {
             System.err.println("Error al inicializar tabla Usuario: " + e.getMessage());
@@ -58,5 +79,25 @@ public class Sesion {
 
     public static boolean haySesionActiva() {
         return username != null;
+    }
+
+    public static boolean esAdmin() {
+        return ROL_ADMIN.equalsIgnoreCase(rol);
+    }
+
+    public static boolean esSupervisor() {
+        return ROL_SUPERVISOR.equalsIgnoreCase(rol);
+    }
+
+    public static boolean esVendedor() {
+        return ROL_VENDEDOR.equalsIgnoreCase(rol);
+    }
+
+    /**
+     * ADMIN y SUPERVISOR tienen acceso operativo a compras, proveedores, inventario completo y reportes.
+     * Solo ADMIN puede gestionar cuentas de usuario.
+     */
+    public static boolean tienePermisoGestionOperativa() {
+        return esAdmin() || esSupervisor();
     }
 }

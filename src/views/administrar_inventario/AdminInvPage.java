@@ -15,7 +15,8 @@ import javax.swing.table.DefaultTableModel;
 public class AdminInvPage extends javax.swing.JFrame {
     
     private String productoSeleccionado = null;
-    private boolean modoBajoStock = false; 
+    private boolean modoBajoStock = false;
+    private javax.swing.JButton btnRegistrarMerma; 
     
     private static final java.util.logging.Logger logger = java.util.logging.Logger.getLogger(AdminInvPage.class.getName());
 
@@ -59,16 +60,6 @@ public class AdminInvPage extends javax.swing.JFrame {
         cmdEliminar.setEnabled(false);
         cmdEliminar.setBackground(new java.awt.Color(211, 211, 211));
 
-        // REQUERIMIENTO 24: Bloqueo de botones si el rol es VENDEDOR
-        if ("VENDEDOR".equalsIgnoreCase(posglagerman.Sesion.rol)) {
-            cmdAgregar.setEnabled(false);
-            cmdAgregar.setBackground(new java.awt.Color(211, 211, 211));
-            cmdCategorias.setEnabled(false);
-            cmdCategorias.setBackground(new java.awt.Color(211, 211, 211));
-            cmdHistorial.setEnabled(false);
-            cmdHistorial.setBackground(new java.awt.Color(211, 211, 211));
-        }
-
         // --- INICIO REQ R21 / R31: Menú Contextual para Código de Barras y Registro de Merma ---
         javax.swing.JPopupMenu popupMenu = new javax.swing.JPopupMenu();
         javax.swing.JMenuItem itemCodBarras = new javax.swing.JMenuItem("🖨️ Generar y Guardar Código de Barras");
@@ -88,14 +79,20 @@ public class AdminInvPage extends javax.swing.JFrame {
 
         javax.swing.JMenuItem itemMerma = new javax.swing.JMenuItem("Registrar Merma (Caducado / Deterioro)");
         itemMerma.setFont(new java.awt.Font("SansSerif", java.awt.Font.BOLD, 14));
-        itemMerma.addActionListener(e -> abrirRegistroMerma());
+        itemMerma.addActionListener(e -> {
+            if (!posglagerman.Sesion.tienePermisoGestionOperativa()) {
+                JOptionPane.showMessageDialog(this, "Solo ADMIN o SUPERVISOR pueden registrar mermas.", "Acceso Restringido", JOptionPane.WARNING_MESSAGE);
+                return;
+            }
+            abrirRegistroMerma();
+        });
         popupMenu.add(itemMerma);
 
         tblCompra.setComponentPopupMenu(popupMenu);
         // --- FIN REQ R21 / R31 ---
 
         // --- INICIO REQ R31: Botón dedicado para Registro de Merma accesible desde AdminInvPage ---
-        javax.swing.JButton btnRegistrarMerma = new javax.swing.JButton("Registrar Merma");
+        btnRegistrarMerma = new javax.swing.JButton("Registrar Merma");
         btnRegistrarMerma.setBackground(new java.awt.Color(240, 173, 78));
         btnRegistrarMerma.setForeground(java.awt.Color.BLACK);
         btnRegistrarMerma.setFont(new java.awt.Font("SansSerif", java.awt.Font.BOLD, 14));
@@ -111,13 +108,42 @@ public class AdminInvPage extends javax.swing.JFrame {
         btnRegistrarMerma.addActionListener(e -> abrirRegistroMerma());
         this.getContentPane().add(btnRegistrarMerma);
 
-        // Recargar inventario automáticamente al volver a la pestaña Inventario
+        // R24 / R33: Aplicar permisos según el rol activo (ADMIN y SUPERVISOR gestionan inventario; VENDEDOR solo consulta)
+        aplicarPermisosPorRol();
+
+        // Recargar inventario y permisos automáticamente al volver a la pestaña Inventario
         this.getContentPane().addHierarchyListener(e -> {
             if ((e.getChangeFlags() & java.awt.event.HierarchyEvent.SHOWING_CHANGED) != 0 && this.getContentPane().isShowing()) {
+                aplicarPermisosPorRol();
                 buscarProducto();
             }
         });
         // --- FIN REQ R31 ---
+    }
+
+    private void aplicarPermisosPorRol() {
+        boolean puedeGestionar = posglagerman.Sesion.tienePermisoGestionOperativa();
+        java.awt.Color gris = new java.awt.Color(211, 211, 211);
+        java.awt.Color celeste = new java.awt.Color(168, 197, 227);
+        java.awt.Color ambar = new java.awt.Color(240, 173, 78);
+
+        cmdAgregar.setEnabled(puedeGestionar);
+        cmdAgregar.setBackground(puedeGestionar ? celeste : gris);
+        cmdCategorias.setEnabled(puedeGestionar);
+        cmdCategorias.setBackground(puedeGestionar ? celeste : gris);
+        cmdHistorial.setEnabled(puedeGestionar);
+        cmdHistorial.setBackground(puedeGestionar ? celeste : gris);
+        if (btnRegistrarMerma != null) {
+            btnRegistrarMerma.setEnabled(puedeGestionar);
+            btnRegistrarMerma.setBackground(puedeGestionar ? ambar : gris);
+        }
+
+        boolean filaSeleccionada = tblCompra.getSelectedRow() != -1;
+        boolean habilitarFila = puedeGestionar && filaSeleccionada;
+        cmdEditar.setEnabled(habilitarFila);
+        cmdEditar.setBackground(habilitarFila ? celeste : gris);
+        cmdEliminar.setEnabled(habilitarFila);
+        cmdEliminar.setBackground(habilitarFila ? celeste : gris);
     }
 
     private void abrirRegistroMerma() {
@@ -181,8 +207,8 @@ public class AdminInvPage extends javax.swing.JFrame {
                 if (fila != -1) {
                     productoSeleccionado = tblCompra.getValueAt(fila, 0).toString();
                     
-                    // R24: Activar botones al seleccionar fila (Celeste) SOLO SI ES ADMIN
-                    if (!"VENDEDOR".equalsIgnoreCase(posglagerman.Sesion.rol)) {
+                    // R24 / R33: Activar botones al seleccionar fila (Celeste) para ADMIN y SUPERVISOR
+                    if (posglagerman.Sesion.tienePermisoGestionOperativa()) {
                         cmdEditar.setEnabled(true);
                         cmdEditar.setBackground(new java.awt.Color(168, 197, 227)); 
                         cmdEliminar.setEnabled(true);

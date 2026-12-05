@@ -27,11 +27,11 @@ public class GestionUsuariosDialog extends JDialog {
     public GestionUsuariosDialog(Frame parent) {
         super(parent, "Gestión de Usuarios", true);
 
-        // R27: Acceso exclusivo para rol ADMIN
-        if (!"ADMIN".equalsIgnoreCase(Sesion.rol)) {
+        // R27 / R33: Acceso exclusivo para el Administrador único (SUPERVISOR y VENDEDOR bloqueados)
+        if (!Sesion.esAdmin()) {
             JOptionPane.showMessageDialog(
                 parent,
-                "Acceso denegado. Este módulo es exclusivo para usuarios con rol ADMIN.",
+                "Acceso denegado. Este módulo es exclusivo para el Administrador principal (rol ADMIN).",
                 "Acceso Restringido",
                 JOptionPane.ERROR_MESSAGE
             );
@@ -39,19 +39,27 @@ public class GestionUsuariosDialog extends JDialog {
         }
         accesoPermitido = true;
 
-        setSize(720, 440);
+        setSize(740, 460);
         setLocationRelativeTo(parent);
         setLayout(new BorderLayout(10, 10));
         getContentPane().setBackground(new Color(250, 250, 250));
 
-        // 0. Panel Norte (Opción de seguridad para revelar contraseñas - R27)
-        JPanel panelNorte = new JPanel(new BorderLayout());
+        // 0. Panel Norte (Opción de seguridad para revelar contraseñas - R27 / Info roles - R33)
+        JPanel panelNorte = new JPanel(new BorderLayout(5, 4));
         panelNorte.setBackground(new Color(250, 250, 250));
         panelNorte.setBorder(BorderFactory.createEmptyBorder(10, 12, 0, 12));
 
+        JPanel panelTitulos = new JPanel(new GridLayout(2, 1));
+        panelTitulos.setOpaque(false);
         JLabel lblTitulo = new JLabel("Cuentas registradas en el sistema");
         lblTitulo.setFont(new Font("SansSerif", Font.BOLD, 15));
         lblTitulo.setForeground(new Color(40, 40, 40));
+
+        JLabel lblRolesInfo = new JLabel("ADMIN (único) | SUPERVISOR (compras, inventario y reportes) | VENDEDOR (ventas e inventario)");
+        lblRolesInfo.setFont(new Font("SansSerif", Font.PLAIN, 11));
+        lblRolesInfo.setForeground(new Color(95, 95, 95));
+        panelTitulos.add(lblTitulo);
+        panelTitulos.add(lblRolesInfo);
 
         chkMostrarPass = new JCheckBox("Mostrar contraseñas");
         chkMostrarPass.setBackground(new Color(250, 250, 250));
@@ -60,7 +68,7 @@ public class GestionUsuariosDialog extends JDialog {
         chkMostrarPass.setCursor(new Cursor(Cursor.HAND_CURSOR));
         chkMostrarPass.addActionListener(e -> actualizarVisibilidadContrasenas());
 
-        panelNorte.add(lblTitulo, BorderLayout.WEST);
+        panelNorte.add(panelTitulos, BorderLayout.WEST);
         panelNorte.add(chkMostrarPass, BorderLayout.EAST);
         add(panelNorte, BorderLayout.NORTH);
 
@@ -114,7 +122,7 @@ public class GestionUsuariosDialog extends JDialog {
         gbc.gridx = 4;
         panelSur.add(new JLabel("Rol:"), gbc);
         
-        cmbRol = new JComboBox<>(new String[]{"VENDEDOR", "ADMIN"});
+        cmbRol = new JComboBox<>(new String[]{Sesion.ROL_VENDEDOR, Sesion.ROL_SUPERVISOR, Sesion.ROL_ADMIN});
         gbc.gridx = 5;
         panelSur.add(cmbRol, gbc);
 
@@ -219,6 +227,16 @@ public class GestionUsuariosDialog extends JDialog {
         }
     }
 
+    private boolean existeOtroAdministrador(Connection con, int idExcluir) throws Exception {
+        String sql = "SELECT COUNT(*) FROM Usuario WHERE UPPER(rol) = 'ADMIN' AND id_usuario <> ?";
+        try (PreparedStatement ps = con.prepareStatement(sql)) {
+            ps.setInt(1, idExcluir);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() && rs.getInt(1) > 0;
+            }
+        }
+    }
+
     private void agregarUsuario() {
         String u = txtUser.getText().trim();
         String p = new String(txtPass.getPassword());
@@ -229,18 +247,35 @@ public class GestionUsuariosDialog extends JDialog {
             return;
         }
 
-        try (Connection con = ConexionDB.getConexion();
-             PreparedStatement ps = con.prepareStatement("INSERT INTO Usuario (username, password, rol) VALUES (?, ?, ?)")) {
-            ps.setString(1, u);
-            ps.setString(2, p);
-            ps.setString(3, r);
-            ps.executeUpdate();
-            
+        try (Connection con = ConexionDB.getConexion()) {
+            // R33: Limitar el sistema a una única cuenta con rol ADMIN principal
+            if (Sesion.ROL_ADMIN.equalsIgnoreCase(r) && existeOtroAdministrador(con, -1)) {
+                JOptionPane.showMessageDialog(
+                    this,
+                    "Solo puede existir una única cuenta con rol ADMIN en el sistema.\n" +
+                    "Para delegar acceso a reportes, compras e inventario sin gestión de usuarios, asigna el rol SUPERVISOR.",
+                    "Administrador Único",
+                    JOptionPane.WARNING_MESSAGE
+                );
+                cmbRol.setSelectedItem(Sesion.ROL_SUPERVISOR);
+                return;
+            }
+
+            try (PreparedStatement ps = con.prepareStatement("INSERT INTO Usuario (username, password, rol) VALUES (?, ?, ?)")) {
+                ps.setString(1, u);
+                ps.setString(2, p);
+                ps.setString(3, r);
+                ps.executeUpdate();
+            }
+
             limpiarFormulario();
             cargarUsuarios();
             JOptionPane.showMessageDialog(this, "Usuario agregado exitosamente.");
         } catch (Exception e) {
-            JOptionPane.showMessageDialog(this, "El nombre de usuario ya existe.", "Error", JOptionPane.ERROR_MESSAGE);
+            String msg = (e.getMessage() != null && e.getMessage().toUpperCase().contains("UNIQUE"))
+                ? "El nombre de usuario ya existe."
+                : "Error al agregar usuario: " + e.getMessage();
+            JOptionPane.showMessageDialog(this, msg, "Error", JOptionPane.ERROR_MESSAGE);
         }
     }
 
@@ -253,10 +288,11 @@ public class GestionUsuariosDialog extends JDialog {
 
         int id = (int) tablaUsuarios.getValueAt(fila, 0);
         String usuarioOriginal = String.valueOf(tablaUsuarios.getValueAt(fila, 1));
+        String rolOriginal = String.valueOf(tablaUsuarios.getValueAt(fila, 3));
         String nuevoUsuario = txtUser.getText().trim();
         String nuevaPass = new String(txtPass.getPassword());
         String nuevoRol = cmbRol.getSelectedItem().toString();
-        boolean esAdminPrincipal = (id == 1) || "admin".equalsIgnoreCase(usuarioOriginal);
+        boolean esAdminPrincipal = (id == 1) || "admin".equalsIgnoreCase(usuarioOriginal) || Sesion.ROL_ADMIN.equalsIgnoreCase(rolOriginal);
 
         if (nuevoUsuario.isEmpty() || nuevaPass.isEmpty()) {
             JOptionPane.showMessageDialog(this, "Usuario y contraseña son obligatorios.", "Advertencia", JOptionPane.WARNING_MESSAGE);
@@ -264,46 +300,60 @@ public class GestionUsuariosDialog extends JDialog {
         }
 
         // R28: Impedir que el administrador conectado se quite a sí mismo el rol ADMIN
-        if (id == Sesion.idUsuario && !"ADMIN".equalsIgnoreCase(nuevoRol)) {
+        if (id == Sesion.idUsuario && !Sesion.ROL_ADMIN.equalsIgnoreCase(nuevoRol)) {
             JOptionPane.showMessageDialog(
                 this,
                 "No puedes quitarte a ti mismo el rol ADMIN mientras estás conectado.",
                 "Acción Denegada",
                 JOptionPane.ERROR_MESSAGE
             );
-            cmbRol.setSelectedItem("ADMIN");
+            cmbRol.setSelectedItem(Sesion.ROL_ADMIN);
             return;
         }
 
-        // R28: Impedir degradar la cuenta del administrador principal (admin)
-        if (esAdminPrincipal && !"ADMIN".equalsIgnoreCase(nuevoRol)) {
+        // R28 / R33: Impedir degradar la cuenta del administrador principal
+        if (esAdminPrincipal && !Sesion.ROL_ADMIN.equalsIgnoreCase(nuevoRol)) {
             JOptionPane.showMessageDialog(
                 this,
                 "No se puede quitar el rol ADMIN a la cuenta del administrador principal.",
                 "Acción Denegada",
                 JOptionPane.ERROR_MESSAGE
             );
-            cmbRol.setSelectedItem("ADMIN");
+            cmbRol.setSelectedItem(Sesion.ROL_ADMIN);
             return;
         }
 
-        try (Connection con = ConexionDB.getConexion();
-             PreparedStatement ps = con.prepareStatement("UPDATE Usuario SET username = ?, password = ?, rol = ? WHERE id_usuario = ?")) {
-            ps.setString(1, nuevoUsuario);
-            ps.setString(2, nuevaPass);
-            ps.setString(3, nuevoRol);
-            ps.setInt(4, id);
-            int filas = ps.executeUpdate();
+        try (Connection con = ConexionDB.getConexion()) {
+            // R33: Impedir asignar rol ADMIN a una segunda cuenta
+            if (Sesion.ROL_ADMIN.equalsIgnoreCase(nuevoRol) && existeOtroAdministrador(con, id)) {
+                JOptionPane.showMessageDialog(
+                    this,
+                    "Ya existe una cuenta con rol ADMIN principal. Solo se permite un único Administrador en el sistema.\n" +
+                    "Usa el rol SUPERVISOR para otorgar permisos de compras, inventario y reportes.",
+                    "Administrador Único",
+                    JOptionPane.WARNING_MESSAGE
+                );
+                cmbRol.setSelectedItem(rolOriginal);
+                return;
+            }
 
-            if (filas > 0) {
-                if (id == Sesion.idUsuario) {
-                    Sesion.username = nuevoUsuario;
+            try (PreparedStatement ps = con.prepareStatement("UPDATE Usuario SET username = ?, password = ?, rol = ? WHERE id_usuario = ?")) {
+                ps.setString(1, nuevoUsuario);
+                ps.setString(2, nuevaPass);
+                ps.setString(3, nuevoRol);
+                ps.setInt(4, id);
+                int filas = ps.executeUpdate();
+
+                if (filas > 0) {
+                    if (id == Sesion.idUsuario) {
+                        Sesion.username = nuevoUsuario;
+                    }
+                    limpiarFormulario();
+                    cargarUsuarios();
+                    JOptionPane.showMessageDialog(this, "Usuario actualizado exitosamente.");
+                } else {
+                    JOptionPane.showMessageDialog(this, "No se encontró el usuario seleccionado.", "Advertencia", JOptionPane.WARNING_MESSAGE);
                 }
-                limpiarFormulario();
-                cargarUsuarios();
-                JOptionPane.showMessageDialog(this, "Usuario actualizado exitosamente.");
-            } else {
-                JOptionPane.showMessageDialog(this, "No se encontró el usuario seleccionado.", "Advertencia", JOptionPane.WARNING_MESSAGE);
             }
         } catch (Exception e) {
             String msg = (e.getMessage() != null && e.getMessage().toUpperCase().contains("UNIQUE"))
